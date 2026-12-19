@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ 3D — Admin Live Command Center</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="shellRoot">
+    <div id="statusMsg" class="alert-msg"></div>
+
+    <!-- 3 Floating 3D Department Hologram Cards (Inspired by 3D Command UI) -->
+    <div class="orb-grid-3">
+      <div class="orb-card-3d blue">
+        <div>
+          <span class="badge badge-blue">DEPARTMENT 01</span>
+          <div style="font-size:19px; font-weight:800; margin:6px 0 2px;">OPD Live Wing</div>
+          <div style="font-size:12px; color:#cbd5e1;" id="opdMeta">Walk-In &amp; Auto-QR Flow</div>
+          <div style="font-size:24px; font-weight:800; color:#7dd3fc; margin-top:8px;" id="opdOrbNum">-- / -- Free</div>
+        </div>
+        <canvas id="adminOrbOpd" class="orb-canvas"></canvas>
+      </div>
+      <div class="orb-card-3d teal">
+        <div>
+          <span class="badge badge-teal">DEPARTMENT 02</span>
+          <div style="font-size:19px; font-weight:800; margin:6px 0 2px;">OT Surgical Core</div>
+          <div style="font-size:12px; color:#cbd5e1;" id="otMeta">Trauma &amp; Theatre Dispatch</div>
+          <div style="font-size:24px; font-weight:800; color:#5eead4; margin-top:8px;" id="otOrbNum">-- / -- Free</div>
+        </div>
+        <canvas id="adminOrbOt" class="orb-canvas"></canvas>
+      </div>
+      <div class="orb-card-3d amber">
+        <div>
+          <span class="badge badge-amber">DEPARTMENT 03</span>
+          <div style="font-size:19px; font-weight:800; margin:6px 0 2px;">ICU Telemetry</div>
+          <div style="font-size:12px; color:#cbd5e1;" id="icuMeta">Critical Care &amp; Ventilators</div>
+          <div style="font-size:24px; font-weight:800; color:#fcd34d; margin-top:8px;" id="icuOrbNum">-- / -- Free</div>
+        </div>
+        <canvas id="adminOrbIcu" class="orb-canvas"></canvas>
+      </div>
+    </div>
+
+    <div class="kpi-grid" id="adminKpis"></div>
+
+    <!-- Live Neon Telemetry Curve + Hospital Complex Showcase -->
+    <div class="grid-2">
+      <div class="card">
+        <h2>
+          <span>7-Day Admissions, Discharges &amp; Critical Telemetry</span>
+          <span class="badge badge-blue"><span class="live-dot"></span>Auto-Refreshing</span>
+        </h2>
+        <canvas id="adminWaveCanvas" style="width:100%; height:230px; display:block;"></canvas>
+        <div style="display:flex; gap:16px; flex-wrap:wrap; margin-top:10px; font-size:12px; color:#94a3b8;">
+          <span><strong style="color:#38bdf8;">●</strong> Daily Admissions</span>
+          <span><strong style="color:#8b5cf6;">●</strong> Daily Discharges</span>
+          <span><strong style="color:#fb7185;">●</strong> Critical Cases</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Live Hospital Complex &amp; Resource Hub</h2>
+        <div id="hospitalShowcaseCard" style="margin-bottom:14px;">
+          <img class="hospital-banner-img" src="/static/images/hospital_hero.jpg" alt="Smart Hospital Building" />
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <a href="/admin/users" class="btn btn-primary">Hospitals &amp; User Accounts</a>
+          <a href="/doctors" class="btn btn-teal">Doctors, Photos &amp; Skills</a>
+          <a href="/admin/governance" class="btn btn-danger">Direct Edit &amp; Delete</a>
+          <a href="/statistics" class="btn btn-outline">Full 3D Statistics</a>
+          <a href="/qr-scan" class="btn btn-outline">Cross-Hospital QR Scan</a>
+          <a href="/patients" class="btn btn-outline">Patients &amp; Consent</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live On-Duty Doctor Visual Grid -->
+    <div class="card">
+      <h2>
+        <span>Medical Specialists Live Roster</span>
+        <a href="/doctors" class="btn btn-outline btn-sm">Manage Doctors &amp; Skills</a>
+      </h2>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:12px;" id="adminDoctorsGrid">
+        Loading specialists...
+      </div>
+    </div>
+
+    <!-- Audit Trail -->
+    <div class="card">
+      <h2>Recent Security &amp; Clinical Audit Trail</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Time</th><th>User</th><th>Action</th><th>Target</th><th>Reason / Details</th></tr>
+          </thead>
+          <tbody id="auditBody">
+            <tr><td colspan="5" style="color:#94a3b8;">Loading audit logs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/nav.js"></script>
+  <script>
+    const session = initTriageShell("Admin 3D Command Center");
+
+    function esc(str) {
+      if (str === null || str === undefined) return "";
+      return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    async function loadAdmin() {
+      const [statsRes, auditRes, pubRes] = await Promise.all([
+        fetch("/api/stats/dashboard", { headers: { Authorization: `Bearer ${session.token}` } }),
+        fetch("/api/audit/logs?limit=12", { headers: { Authorization: `Bearer ${session.token}` } }),
+        fetch("/api/public/showcase"),
+      ]);
+
+      if (statsRes.ok) {
+        const { kpis, charts } = await statsRes.json();
+        document.getElementById("adminKpis").innerHTML = `
+          <div class="kpi-card"><div class="kpi-label">Active Hospitals</div><div class="kpi-value">${kpis.active_hospitals}</div></div>
+          <div class="kpi-card teal"><div class="kpi-label">Registered Patients</div><div class="kpi-value">${kpis.total_registered_patients}</div></div>
+          <div class="kpi-card red"><div class="kpi-label">Critical Patients</div><div class="kpi-value">${kpis.critical_patients}</div></div>
+          <div class="kpi-card amber"><div class="kpi-label">Pending Deletions</div><div class="kpi-value">${kpis.pending_deletions}</div></div>
+          <div class="kpi-card amber"><div class="kpi-label">Pending Corrections</div><div class="kpi-value">${kpis.pending_corrections}</div></div>
+          <div class="kpi-card green"><div class="kpi-label">Available Doctors</div><div class="kpi-value">${kpis.available_doctors} / ${kpis.total_doctors}</div></div>
+        `;
+
+        if (window.Triage3D && charts.daily_admissions_discharges) {
+          const labels = charts.daily_admissions_discharges.map(d => d.date);
+          window.Triage3D.drawNeonWaveChart(document.getElementById("adminWaveCanvas"), labels, [
+            { color: "#38bdf8", fill: "rgba(56,189,248,0.24)", values: charts.daily_admissions_discharges.map(d => d.admissions) },
+            { color: "#8b5cf6", fill: "rgba(139,92,246,0.22)", values: charts.daily_admissions_discharges.map(d => d.discharges) },
+            { color: "#fb7185", fill: "rgba(251,113,133,0.16)", values: charts.critical_trend.map(d => d.critical) },
+          ]);
+        }
+      }
+
+      if (pubRes.ok) {
+        const pub = await pubRes.json();
+        let opd = { a: 0, t: 0 }, ot = { a: 0, t: 0 }, icu = { a: 0, t: 0 };
+        (pub.hospitals || []).forEach(h => {
+          const b = h.bed_summary?.by_department || {};
+          opd.a += b.OPD?.available ?? 0; opd.t += b.OPD?.total ?? 0;
+          ot.a += b.OT?.available ?? 0; ot.t += b.OT?.total ?? 0;
+          icu.a += b.ICU?.available ?? 0; icu.t += b.ICU?.total ?? 0;
+        });
+        document.getElementById("opdOrbNum").textContent = `${opd.a} / ${opd.t} Free`;
+        document.getElementById("otOrbNum").textContent = `${ot.a} / ${ot.t} Free`;
+        document.getElementById("icuOrbNum").textContent = `${icu.a} / ${icu.t} Free`;
+
+        document.getElementById("adminDoctorsGrid").innerHTML = (pub.doctors || []).map(d => `
+          <div class="glass-panel" style="display:flex; gap:12px; align-items:center;">
+            <img class="doctor-avatar-lg" src="${esc(d.profile_photo_url)}" alt="${esc(d.full_name)}" />
+            <div style="min-width:0; flex:1;">
+              <strong style="font-size:13px; color:#ffffff; display:block;">${esc(d.full_name)}</strong>
+              <span style="font-size:11px; color:#38bdf8;">${esc(d.department)} • ${esc(d.specialization)}</span>
+              <div style="margin-top:4px;">
+                <span class="badge ${d.availability_status === 'available' ? 'badge-green' : 'badge-amber'}">${esc(d.availability_status)}</span>
+              </div>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      if (auditRes.ok) {
+        const logs = await auditRes.json();
+        document.getElementById("auditBody").innerHTML = logs.length
+          ? logs.map(l => `
+            <tr>
+              <td>${esc(l.created_at)}</td>
+              <td><strong>${esc(l.username)}</strong> <span class="badge badge-gray">${esc(l.role)}</span></td>
+              <td><span class="badge badge-blue">${esc(l.action)}</span></td>
+              <td>${esc(l.target_type || '')} #${esc(l.target_id || '')}</td>
+              <td>${esc(l.reason || l.details || '—')}</td>
+            </tr>
+          `).join("")
+          : `<tr><td colspan="5">No audit entries yet.</td></tr>`;
+      }
+      if (window.Triage3D) window.Triage3D.init3DTilt();
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      if (window.Triage3D) {
+        window.Triage3D.mount3DOrb(document.getElementById("adminOrbOpd"), { colorA: "#60a5fa", colorB: "#3730a3", ringColor: "#38bdf8", size: 54 });
+        window.Triage3D.mount3DOrb(document.getElementById("adminOrbOt"), { colorA: "#2dd4bf", colorB: "#0f766e", ringColor: "#38bdf8", size: 54 });
+        window.Triage3D.mount3DOrb(document.getElementById("adminOrbIcu"), { colorA: "#fbbf24", colorB: "#b45309", ringColor: "#fb7185", size: 54 });
+      }
+      loadAdmin();
+      setInterval(loadAdmin, 8000);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+pyjwt
+python-multipart
+python-dotenv
+pydantic
+scikit-learn
+joblib
+reportlab
+qrcode[pil]
+pillow
+httpx
+pytest

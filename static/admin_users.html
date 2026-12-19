@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Hospitals &amp; Admin User Management</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="shellRoot">
+    <div id="statusMsg" class="alert-msg"></div>
+
+    <div class="grid-2">
+      <!-- Register Hospital with Hospital-Decided Beds & Resources -->
+      <div class="card">
+        <h2>Register New Hospital &amp; Resource Capacity</h2>
+        <form id="hospForm">
+          <div class="form-row">
+            <div class="form-group"><label>Hospital Code *</label><input type="text" id="h_code" placeholder="HOSP-02" required /></div>
+            <div class="form-group"><label>Hospital Name *</label><input type="text" id="h_name" placeholder="Narowal Trauma Center" required /></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Type</label>
+              <select id="h_type"><option>General</option><option>Trauma</option><option>Specialty</option><option>Clinic</option></select>
+            </div>
+            <div class="form-group"><label>Phone</label><input type="text" id="h_phone" placeholder="0542-400002" /></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Email</label><input type="email" id="h_email" placeholder="contact@hospital.pk" /></div>
+            <div class="form-group"><label>Address</label><input type="text" id="h_addr" placeholder="City / Road" /></div>
+          </div>
+          <div class="form-group">
+            <label>Hospital 3D Architectural Preview</label>
+            <select id="h_image">
+              <option value="/static/images/hospital_hero.jpg">3D Smart Hospital Flagship Tower</option>
+              <option value="/static/images/hospital_branch.svg">3D Cyber Trauma &amp; Surgical Center</option>
+            </select>
+          </div>
+
+          <div class="glass-panel" style="border-color:rgba(56,189,248,0.35); margin-bottom:12px;">
+            <div style="font-size:12px; font-weight:700; color:#38bdf8; margin-bottom:8px;">Hospital-Decided Bed &amp; Equipment Quantities</div>
+            <div class="form-row" style="margin-bottom:6px;">
+              <div class="form-group"><label>OPD Beds</label><input type="number" id="h_opd_beds" min="0" max="2000" value="4" required /></div>
+              <div class="form-group"><label>OT Beds</label><input type="number" id="h_ot_beds" min="0" max="2000" value="3" required /></div>
+            </div>
+            <div class="form-row" style="margin-bottom:6px;">
+              <div class="form-group"><label>ICU Beds</label><input type="number" id="h_icu_beds" min="0" max="2000" value="4" required /></div>
+              <div class="form-group"><label>Ventilators</label><input type="number" id="h_vents" min="0" max="2000" value="4" required /></div>
+            </div>
+            <div class="form-row" style="margin-bottom:6px;">
+              <div class="form-group"><label>Ambulances (1122/Fleet)</label><input type="number" id="h_ambs" min="0" max="500" value="2" required /></div>
+              <div class="form-group"><label>Scan Rooms</label><input type="number" id="h_scans" min="0" max="200" value="2" required /></div>
+            </div>
+            <div class="form-row" style="margin-bottom:0;">
+              <div class="form-group"><label>Pharmacy Units</label><input type="number" id="h_pharm" min="0" max="200" value="1" required /></div>
+              <div class="form-group"><label>Blood Bank Units</label><input type="number" id="h_blood" min="0" max="200" value="1" required /></div>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary">Register Hospital &amp; Sync Beds</button>
+        </form>
+
+        <h3 style="font-size:14px; margin:16px 0 8px;">Registered Hospitals &amp; Configured Resources</h3>
+        <div id="hospitalsList"></div>
+      </div>
+
+      <!-- Admin Create User ID & Password -->
+      <div class="card">
+        <h2>Admin-Managed User Accounts (Create IDs &amp; Passwords)</h2>
+        <p style="font-size:12px; color:#64748b; margin-bottom:10px;">
+          Leave Password empty to auto-generate a strong 12-char temporary password. Users must change it on first login.
+        </p>
+        <form id="userForm">
+          <div class="form-row">
+            <div class="form-group"><label>Username *</label><input type="text" id="u_username" required placeholder="e.g. rec_sara" /></div>
+            <div class="form-group"><label>Full Name *</label><input type="text" id="u_fullname" required placeholder="Sara Ali" /></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Role *</label>
+              <select id="u_role">
+                <option value="reception">Receptionist</option>
+                <option value="doctor">Doctor</option>
+                <option value="hospital_staff">Hospital Staff</option>
+                <option value="scan_staff">Scan Room Staff</option>
+                <option value="lab_staff">Lab Staff</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+            <div class="form-group"><label>Assign Hospital</label><select id="u_hospital"></select></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Email</label><input type="email" id="u_email" /></div>
+            <div class="form-group"><label>Temp Password (Optional)</label><input type="text" id="u_pw" placeholder="Auto-generate strong password" /></div>
+          </div>
+          <button type="submit" class="btn btn-teal" style="width:100%;">Create User Account</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>All Staff &amp; Admin Accounts</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Hospital</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody id="usersBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Pending Password Reset Requests</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>User</th><th>Type</th><th>Status</th><th>Requested</th><th>Action</th></tr></thead>
+          <tbody id="resetBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Configure Hospital Beds & Resources Modal -->
+  <div class="modal-backdrop" id="resModal">
+    <div class="modal-card">
+      <h2 id="resModalTitle">Decide Hospital Beds &amp; Resources</h2>
+      <form id="resForm">
+        <div class="form-row">
+          <div class="form-group"><label>OPD Beds</label><input type="number" id="r_opd" min="0" max="2000" required /></div>
+          <div class="form-group"><label>OT Beds</label><input type="number" id="r_ot" min="0" max="2000" required /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>ICU Beds</label><input type="number" id="r_icu" min="0" max="2000" required /></div>
+          <div class="form-group"><label>Ventilators</label><input type="number" id="r_vents" min="0" max="2000" required /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Ambulances</label><input type="number" id="r_ambs" min="0" max="500" required /></div>
+          <div class="form-group"><label>Scan Rooms</label><input type="number" id="r_scans" min="0" max="200" required /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Pharmacy Units</label><input type="number" id="r_pharm" min="0" max="200" required /></div>
+          <div class="form-group"><label>Blood Bank Units</label><input type="number" id="r_blood" min="0" max="200" required /></div>
+        </div>
+        <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:14px;">
+          <button type="button" class="btn btn-outline" onclick="closeResModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" style="width:auto;">Save &amp; Sync Hospital Inventory</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/nav.js"></script>
+  <script>
+    const session = initTriageShell("Hospitals & User Accounts");
+    let hospitalsCache = [];
+    let editingHospitalId = null;
+
+    function showMsg(text, err = false) {
+      const b = document.getElementById("statusMsg");
+      b.textContent = text;
+      b.className = "alert-msg " + (err ? "alert-error" : "alert-success");
+      b.style.display = "block";
+    }
+
+    async function loadAll() {
+      const [hRes, uRes, rRes] = await Promise.all([
+        fetch("/api/hospitals", { headers: { Authorization: `Bearer ${session.token}` } }),
+        fetch("/api/admin/users", { headers: { Authorization: `Bearer ${session.token}` } }),
+        fetch("/api/auth/password-reset/requests", { headers: { Authorization: `Bearer ${session.token}` } }),
+      ]);
+      if (hRes.ok) {
+        hospitalsCache = await hRes.json();
+        document.getElementById("u_hospital").innerHTML = hospitalsCache.map(h => `<option value="${h.id}">${h.name}</option>`).join("");
+        document.getElementById("hospitalsList").innerHTML = hospitalsCache.map((h, idx) => {
+          const bs = h.bed_summary || { total: h.opd_beds_count + h.ot_beds_count + h.icu_beds_count, occupied: 0, available: 0 };
+          return `
+            <div class="glass-panel" style="margin-bottom:8px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+              <img src="${h.image_url || '/static/images/hospital_hero.jpg'}" alt="${h.name}" style="width:84px; height:58px; object-fit:cover; border-radius:8px; border:1px solid rgba(56,189,248,0.35);" />
+              <div style="flex:1; min-width:200px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <div>
+                    <strong>${h.name}</strong> <span class="badge badge-gray">${h.code}</span> <span class="badge badge-blue">${h.hospital_type}</span>
+                    <span class="badge ${h.status === 'active' ? 'badge-green' : 'badge-red'}">${h.status}</span>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button class="btn btn-teal btn-sm" onclick="openResModal(${idx})">Decide Beds &amp; Resources</button>
+                    <button class="btn btn-outline btn-sm" onclick="toggleHosp(${h.id}, '${h.status === 'active' ? 'inactive' : 'active'}')">
+                      ${h.status === 'active' ? 'Deactivate' : 'Activate'}
+                    </button>
+                  </div>
+                </div>
+                <div style="font-size:12px; color:#94a3b8; margin-top:6px;">
+                  <strong>Beds (${bs.available} Free / ${bs.total} Total):</strong> OPD ${h.opd_beds_count} | OT ${h.ot_beds_count} | ICU ${h.icu_beds_count}
+                  &nbsp;•&nbsp;
+                  <strong>Resources:</strong> Ventilators ${h.ventilators_count} | Ambulances ${h.ambulances_count} | Scan Rooms ${h.scan_rooms_count} | Pharmacy ${h.pharmacy_units_count} | Blood Bank ${h.blood_bank_units_count}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+      if (uRes.ok) {
+        const users = await uRes.json();
+        document.getElementById("usersBody").innerHTML = users.map(u => `
+          <tr>
+            <td><strong>${u.username}</strong></td>
+            <td>${u.full_name}</td>
+            <td><span class="badge badge-blue">${u.role}</span></td>
+            <td>Hospital #${u.hospital_id || '-'}</td>
+            <td>
+              <span class="badge ${u.is_active ? 'badge-green' : 'badge-red'}">${u.is_active ? 'Active' : 'Inactive'}</span>
+              ${u.is_locked ? '<span class="badge badge-red">LOCKED</span>' : ''}
+            </td>
+            <td>
+              <button class="btn btn-outline btn-sm" onclick="toggleUser(${u.id}, ${!u.is_active})">
+                ${u.is_active ? 'Deactivate' : 'Activate / Unlock'}
+              </button>
+            </td>
+          </tr>
+        `).join("");
+      }
+      if (rRes.ok) {
+        const reqs = await rRes.json();
+        document.getElementById("resetBody").innerHTML = reqs.length ? reqs.map(r => `
+          <tr>
+            <td>${r.full_name} (${r.username})</td>
+            <td>${r.reset_type}</td>
+            <td><span class="badge ${r.status === 'pending' ? 'badge-amber' : 'badge-green'}">${r.status}</span></td>
+            <td>${r.created_at}</td>
+            <td>${r.status === 'pending' ? `<button class="btn btn-primary btn-sm" style="width:auto;" onclick="approveReset(${r.id})">Approve &amp; Gen Temp PW</button>` : 'Done'}</td>
+          </tr>
+        `).join("") : `<tr><td colspan="5">No password reset requests.</td></tr>`;
+      }
+    }
+
+    function openResModal(idx) {
+      const h = hospitalsCache[idx];
+      editingHospitalId = h.id;
+      document.getElementById("resModalTitle").textContent = `Configure Resources — ${h.name} (${h.code})`;
+      r_opd.value = h.opd_beds_count;
+      r_ot.value = h.ot_beds_count;
+      r_icu.value = h.icu_beds_count;
+      r_vents.value = h.ventilators_count;
+      r_ambs.value = h.ambulances_count;
+      r_scans.value = h.scan_rooms_count;
+      r_pharm.value = h.pharmacy_units_count;
+      r_blood.value = h.blood_bank_units_count;
+      document.getElementById("resModal").style.display = "flex";
+    }
+
+    function closeResModal() {
+      document.getElementById("resModal").style.display = "none";
+      editingHospitalId = null;
+    }
+
+    document.getElementById("resForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!editingHospitalId) return;
+      const res = await fetch(`/api/hospitals/${editingHospitalId}/resources`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({
+          opd_beds_count: Number(r_opd.value),
+          ot_beds_count: Number(r_ot.value),
+          icu_beds_count: Number(r_icu.value),
+          ventilators_count: Number(r_vents.value),
+          ambulances_count: Number(r_ambs.value),
+          scan_rooms_count: Number(r_scans.value),
+          pharmacy_units_count: Number(r_pharm.value),
+          blood_bank_units_count: Number(r_blood.value),
+        }),
+      });
+      const d = await res.json();
+      closeResModal();
+      showMsg(res.ok ? `Updated beds & resources for ${d.name} (${d.bed_summary?.total || 0} beds synced)` : (d.detail || "Failed"), !res.ok);
+      loadAll();
+    });
+
+    document.getElementById("hospForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/hospitals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({
+          code: h_code.value, name: h_name.value, hospital_type: h_type.value,
+          phone: h_phone.value || null, email: h_email.value || null, address: h_addr.value || null,
+          image_url: h_image.value,
+          opd_beds_count: Number(h_opd_beds.value),
+          ot_beds_count: Number(h_ot_beds.value),
+          icu_beds_count: Number(h_icu_beds.value),
+          ventilators_count: Number(h_vents.value),
+          ambulances_count: Number(h_ambs.value),
+          scan_rooms_count: Number(h_scans.value),
+          pharmacy_units_count: Number(h_pharm.value),
+          blood_bank_units_count: Number(h_blood.value),
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) return showMsg(d.detail || "Failed", true);
+      showMsg(`Hospital ${d.name} registered with ${d.bed_summary?.total || 0} beds synced!`);
+      e.target.reset();
+      loadAll();
+    });
+
+    document.getElementById("userForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({
+          username: u_username.value, full_name: u_fullname.value, role: u_role.value,
+          hospital_id: Number(u_hospital.value), email: u_email.value || null, password: u_pw.value || null,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) return showMsg(d.detail || "Failed", true);
+      showMsg(`Created ${d.username} | Temp Password: ${d.temporary_password} (Copy now — must change on first login)`);
+      e.target.reset();
+      loadAll();
+    });
+
+    async function toggleHosp(id, st) {
+      await fetch(`/api/hospitals/${id}/status?status=${st}`, { method: "PATCH", headers: { Authorization: `Bearer ${session.token}` } });
+      loadAll();
+    }
+    async function toggleUser(id, active) {
+      await fetch(`/api/admin/users/${id}/status`, {
+        method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ is_active: active, unlock: true }),
+      });
+      loadAll();
+    }
+    async function approveReset(id) {
+      const res = await fetch("/api/auth/password-reset/approve", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ reset_id: id }),
+      });
+      const d = await res.json();
+      showMsg(res.ok ? `${d.username} Temp Password: ${d.temporary_password}` : d.detail, !res.ok);
+      loadAll();
+    }
+    loadAll();
+  </script>
+</body>
+</html>

@@ -1,0 +1,410 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Steps 2 & 3: Scan Room & Stabilization</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    .queue-item {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .queue-item:hover { border-color: #38bdf8; background: rgba(56, 189, 248, 0.14); }
+    .queue-item.selected { border: 2px solid #38bdf8; background: rgba(56, 189, 248, 0.22); }
+    .verdict-box {
+      padding: 16px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+      display: none;
+    }
+    .verdict-normal { background: #dcfce7; border: 2px solid #22c55e; color: #14532d; }
+    .verdict-serious { background: rgba(244, 63, 94, 0.22); border: 2px solid #fb7185; color: #fecdd3; }
+    .sim-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <div class="topbar topbar-legacy">
+    <div class="brand">TriageIQ <span>Steps 2 & 3: Scan Room AI & Stabilization</span></div>
+    <div class="nav-links">
+      <a href="/reception">1. Reception</a>
+      <a href="/scan-room" class="active">2. Scan Room</a>
+      <span id="userBadge" style="color:#94a3b8; font-size:13px; margin-left:8px;"></span>
+      <button class="btn-nav" onclick="logout()">Logout</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div id="wsBanner" class="alert-msg alert-error" style="font-weight:600;"></div>
+    <div id="statusMsg" class="alert-msg"></div>
+
+    <div class="grid-2">
+      <!-- Left: Scan Room Queue -->
+      <div class="card">
+        <h2>Scan Room Patient Queue</h2>
+        <p style="font-size:13px; color:#64748b; margin-bottom:12px;">
+          Click any patient below to scan vitals & run AI classification.
+        </p>
+        <div id="queueList"></div>
+      </div>
+
+      <!-- Right: Vitals Scanner + AI Verdict + Support Services -->
+      <div>
+        <div class="card" id="noSelectionCard">
+          <h2>Select a Patient</h2>
+          <p style="color:#64748b; font-size:14px;">
+            Choose a patient from the Scan Room Queue on the left to start AI diagnostics and stabilization.
+          </p>
+        </div>
+
+        <div id="scannerWorkspace" style="display:none;">
+          <div class="card">
+            <h2 id="selectedHeader">AI Diagnostic Scanner</h2>
+
+            <div id="verdictBox" class="verdict-box">
+              <div style="font-size:18px; font-weight:700;" id="verdictTitle"></div>
+              <div style="font-size:13px; margin-top:4px;" id="verdictReasons"></div>
+            </div>
+
+            <label style="color:#64748b;">Simulate Diagnostic Machine Reading (1-Click Demo):</label>
+            <div class="sim-bar">
+              <button type="button" class="btn btn-outline btn-sm" onclick="simulateCase('normal')">Normal Case</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="simulateCase('ot')">Trauma / Surgery (OT)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="simulateCase('icu')">Critical Shock (ICU)</button>
+            </div>
+
+            <form id="assessForm">
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Heart Rate (bpm)</label>
+                  <input type="number" id="heart_rate" required value="80" />
+                </div>
+                <div class="form-group">
+                  <label>SpO2 Oxygen (%)</label>
+                  <input type="number" id="spo2" required value="98" />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Systolic BP (mmHg)</label>
+                  <input type="number" id="systolic_bp" required value="120" />
+                </div>
+                <div class="form-group">
+                  <label>Diastolic BP (mmHg)</label>
+                  <input type="number" id="diastolic_bp" required value="80" />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Temperature (°F)</label>
+                  <input type="number" step="0.1" id="temperature" required value="98.6" />
+                </div>
+                <div class="form-group">
+                  <label>Pain Score (1–10)</label>
+                  <input type="number" min="1" max="10" id="pain_score" required value="2" />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Consciousness</label>
+                  <select id="consciousness">
+                    <option value="Alert">Alert</option>
+                    <option value="Drowsy">Drowsy</option>
+                    <option value="Unconscious">Unconscious</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Trauma / Surgery Needed?</label>
+                  <select id="trauma">
+                    <option value="false">No</option>
+                    <option value="true">Yes (Fracture / Bleeding / Surgery)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label>Upload Diagnostic Scan Image (X-Ray / CT / ECG — Optional)</label>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <input type="file" id="scanImageFile" accept="image/png,image/jpeg,image/webp" />
+                  <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;" onclick="uploadScanImage()">Upload Scan</button>
+                </div>
+                <input type="hidden" id="scan_image_path" />
+                <div id="scanPreviewWrap" style="display:none; margin-top:8px;">
+                  <img id="scanPreviewImg" src="" alt="Uploaded Scan" style="max-height:130px; border-radius:8px; border:1px solid #cbd5e1;" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label>Imaging / Scan Machine Notes (X-Ray / CT / ECG)</label>
+                <input type="text" id="scan_image_note" placeholder="e.g. ECG normal / Chest X-Ray clear" />
+              </div>
+
+              <button type="submit" class="btn btn-primary">
+                Run AI Assessment (Normal vs. Serious)
+              </button>
+            </form>
+          </div>
+
+          <!-- Step 3: Support Services -->
+          <div class="card">
+            <h2>Step 3: Support Services (Lab, Blood Bank, Pharmacy)</h2>
+            <p style="font-size:13px; color:#64748b; margin-bottom:12px;">
+              For Serious cases, stabilization runs immediately while requesting Lab / Blood / Pharmacy support.
+            </p>
+
+            <form id="supportForm">
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Support Service</label>
+                  <select id="service_type">
+                    <option value="Lab">Lab (Blood / Pathology)</option>
+                    <option value="Blood Bank">Blood Bank</option>
+                    <option value="Pharmacy">Pharmacy (Emergency Meds)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Request Details</label>
+                  <input type="text" id="service_details" placeholder="e.g. CBC + Troponin-I" required />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-success" style="width:100%;">
+                Send Support Request
+              </button>
+            </form>
+
+            <div style="margin-top:14px;">
+              <strong style="font-size:13px;">Active Requests for This Patient:</strong>
+              <ul id="supportList" style="margin-top:8px; padding-left:18px; font-size:13px;"></ul>
+            </div>
+
+            <div style="margin-top:14px; border-top:1px solid #e2e8f0; padding-top:12px;">
+              <button type="button" class="btn btn-outline" style="width:100%;" onclick="markReadyNoLab()">
+                Stabilization Complete (No Lab Pending → Ready for Transfer)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const token = localStorage.getItem("triageiq_token");
+    const user = JSON.parse(localStorage.getItem("triageiq_user") || "null");
+    let queueData = [];
+    let selectedVisitId = null;
+
+    if (!token || !user) window.location.href = "/";
+    else document.getElementById("userBadge").textContent = `${user.full_name} (${user.role})`;
+
+    function logout() {
+      localStorage.clear();
+      window.location.href = "/";
+    }
+
+    function showMessage(text, isError = false) {
+      const box = document.getElementById("statusMsg");
+      box.textContent = text;
+      box.className = "alert-msg " + (isError ? "alert-error" : "alert-success");
+      box.style.display = "block";
+    }
+
+    // Real-time WebSocket alert listener with JWT + reconnect
+    const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
+    function connectScanWS() {
+      const ws = new WebSocket(`${wsProto}://${window.location.host}/ws/hospital?token=${encodeURIComponent(token)}`);
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        if (data.type === "serious_case" || data.type === "urgent_arrival") {
+          const banner = document.getElementById("wsBanner");
+          banner.textContent = "LIVE ALERT: " + data.message;
+          banner.style.display = "block";
+        }
+        loadQueue();
+      };
+      ws.onclose = () => setTimeout(connectScanWS, 3000);
+    }
+    connectScanWS();
+
+    async function uploadScanImage() {
+      if (!selectedVisitId) return showMessage("Select a patient first", true);
+      const input = document.getElementById("scanImageFile");
+      if (!input.files || !input.files[0]) return showMessage("Choose a scan image file first", true);
+      const fd = new FormData();
+      fd.append("file", input.files[0]);
+      const res = await fetch(`/api/scan/visits/${selectedVisitId}/upload-scan`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Upload failed", true);
+      document.getElementById("scan_image_path").value = data.scan_image_path;
+      document.getElementById("scanPreviewImg").src = data.scan_image_path;
+      document.getElementById("scanPreviewWrap").style.display = "block";
+      if (!document.getElementById("scan_image_note").value.trim()) {
+        document.getElementById("scan_image_note").value = data.suggested_note;
+      }
+      showMessage("Diagnostic scan uploaded!");
+    }
+
+    function simulateCase(kind) {
+      if (kind === "normal") {
+        heart_rate.value = 78; spo2.value = 98; systolic_bp.value = 118; diastolic_bp.value = 76;
+        temperature.value = 98.4; pain_score.value = 2; consciousness.value = "Alert";
+        trauma.value = "false"; scan_image_note.value = "ECG normal sinus rhythm, chest clear";
+      } else if (kind === "ot") {
+        heart_rate.value = 112; spo2.value = 94; systolic_bp.value = 110; diastolic_bp.value = 72;
+        temperature.value = 99.5; pain_score.value = 9; consciousness.value = "Alert";
+        trauma.value = "true"; scan_image_note.value = "X-Ray shows acute fracture / internal trauma — Surgery required";
+      } else if (kind === "icu") {
+        heart_rate.value = 142; spo2.value = 82; systolic_bp.value = 78; diastolic_bp.value = 50;
+        temperature.value = 103.2; pain_score.value = 9; consciousness.value = "Unconscious";
+        trauma.value = "false"; scan_image_note.value = "Severe hypoxia & hypotension — Critical state";
+      }
+    }
+
+    async function loadQueue() {
+      const res = await fetch("/api/scan/queue", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) return logout();
+      queueData = await res.json();
+
+      const container = document.getElementById("queueList");
+      if (queueData.length === 0) {
+        container.innerHTML = `<p style="color:#64748b; font-size:13px;">No patients currently in Scan Room.</p>`;
+        return;
+      }
+
+      container.innerHTML = queueData.map(v => `
+        <div class="queue-item ${v.visit_id === selectedVisitId ? 'selected' : ''}" onclick="selectVisit(${v.visit_id})">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong>${v.temp_token} — ${v.full_name}</strong>
+            <span class="badge ${v.ai_severity === 'Serious' ? 'badge-red' : v.ai_severity === 'Normal' ? 'badge-green' : 'badge-gray'}">
+              ${v.ai_severity || 'Pending Scan'}
+            </span>
+          </div>
+          <div style="font-size:12px; color:#94a3b8; margin-top:4px;">
+            ${v.arrival_mode} | Stage: <strong>${v.stage.replaceAll("_", " ").toUpperCase()}</strong>
+          </div>
+        </div>
+      `).join("");
+
+      if (selectedVisitId) renderSelectedDetails();
+    }
+
+    function selectVisit(visitId) {
+      selectedVisitId = visitId;
+      document.getElementById("noSelectionCard").style.display = "none";
+      document.getElementById("scannerWorkspace").style.display = "block";
+      document.getElementById("verdictBox").style.display = "none";
+      loadQueue();
+    }
+
+    function renderSelectedDetails() {
+      const v = queueData.find(x => x.visit_id === selectedVisitId);
+      if (!v) return;
+      document.getElementById("selectedHeader").textContent =
+        `Scanning: ${v.full_name} (${v.temp_token})`;
+
+      if (v.ai_severity) {
+        const vbox = document.getElementById("verdictBox");
+        vbox.style.display = "block";
+        vbox.className = "verdict-box " + (v.ai_severity === "Serious" ? "verdict-serious" : "verdict-normal");
+        document.getElementById("verdictTitle").textContent =
+          v.ai_severity === "Serious"
+            ? `AI VERDICT: SERIOUS (${v.ai_confidence}% confidence) — ON-SITE STABILIZATION ACTIVE`
+            : `AI VERDICT: NORMAL (${v.ai_confidence}% confidence) — READY FOR OPD ROUTING`;
+      }
+
+      const list = document.getElementById("supportList");
+      if (v.support_requests.length === 0) {
+        list.innerHTML = `<li style="color:#64748b;">No support requests yet.</li>`;
+      } else {
+        list.innerHTML = v.support_requests.map(sr => `
+          <li>
+            <strong>[${sr.service_type}]</strong> ${sr.details} —
+            <span class="badge ${sr.status === 'completed' ? 'badge-green' : 'badge-amber'}">${sr.status}</span>
+          </li>
+        `).join("");
+      }
+    }
+
+    document.getElementById("assessForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!selectedVisitId) return;
+
+      const payload = {
+        heart_rate: Number(heart_rate.value),
+        systolic_bp: Number(systolic_bp.value),
+        diastolic_bp: Number(diastolic_bp.value),
+        spo2: Number(spo2.value),
+        temperature: Number(temperature.value),
+        pain_score: Number(pain_score.value),
+        consciousness: consciousness.value,
+        trauma_or_surgery_needed: trauma.value === "true",
+        scan_image_note: scan_image_note.value || null,
+        scan_image_path: document.getElementById("scan_image_path").value || null,
+      };
+
+      const res = await fetch(`/api/scan/visits/${selectedVisitId}/assess`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Assessment failed", true);
+
+      document.getElementById("verdictReasons").textContent =
+        "Key Findings: " + data.ai_verdict.reasons.join(" | ");
+      showMessage(`AI Assessment complete: ${data.ai_verdict.severity}`);
+      loadQueue();
+    });
+
+    document.getElementById("supportForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!selectedVisitId) return;
+
+      const res = await fetch(`/api/scan/visits/${selectedVisitId}/support-request`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          service_type: service_type.value,
+          details: service_details.value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Request failed", true);
+
+      service_details.value = "";
+      showMessage("Support service request sent!");
+      loadQueue();
+    });
+
+    async function markReadyNoLab() {
+      if (!selectedVisitId) return;
+      const res = await fetch(`/api/scan/visits/${selectedVisitId}/ready-without-lab`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Cannot mark ready", true);
+      showMessage("Patient marked Report Ready for Step 4 Department Transfer!");
+      loadQueue();
+    }
+
+    loadQueue();
+  </script>
+  <script src="/static/live3d.js"></script>
+</body>
+</html>
+
+

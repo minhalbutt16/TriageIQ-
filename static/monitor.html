@@ -1,0 +1,223 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Bedside Monitor (Read-Only Kiosk)</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    body { background: #0b1120; color: #e2e8f0; }
+    .kiosk-card {
+      background: #111827;
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+    .readonly-pill {
+      background: #1e293b;
+      border: 1px solid #38bdf8;
+      color: #38bdf8;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .vitals-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .vital-tile {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 14px;
+      text-align: center;
+    }
+    .vital-label { font-size: 12px; color: #94a3b8; text-transform: uppercase; }
+    .vital-val { font-size: 34px; font-weight: 800; margin: 4px 0; font-family: monospace; }
+    .c-hr { color: #22c55e; }
+    .c-spo2 { color: #38bdf8; }
+    .c-bp { color: #f59e0b; }
+    .c-temp { color: #f8fafc; }
+    .ro-note {
+      background: #0f172a;
+      border-left: 4px solid #38bdf8;
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar topbar-legacy">
+    <div class="brand">TriageIQ <span>Bedside Monitor (Read-Only IoT Kiosk)</span></div>
+    <div class="nav-links">
+      <a href="/alerts">5. Alerts & Beds</a>
+      <a href="/doctor">6. Doctor Tablet</a>
+      <a href="/monitor" class="active">7. Bedside Monitor</a>
+      <a href="/discharge">8. Discharge &amp; PDF</a>
+      <span class="readonly-pill">READ-ONLY MODE (EDITING LOCKED)</span>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="kiosk-card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+      <div>
+        <strong style="font-size:16px; color:#38bdf8;">Select Active Bed / Patient Monitor:</strong>
+      </div>
+      <select id="bedSelect" style="max-width:360px; background:#0f172a; color:#fff; border-color:#334155;" onchange="switchMonitor(this.value)">
+        <option value="">-- Select Admitted Bed --</option>
+      </select>
+    </div>
+
+    <div id="monitorContent" style="display:none;">
+      <div class="kiosk-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div>
+            <h2 id="mPatient" style="color:#ffffff; border:none; margin:0; padding:0;">Patient</h2>
+            <div id="mSub" style="font-size:13px; color:#94a3b8; margin-top:4px;"></div>
+          </div>
+          <div style="font-size:12px; color:#22c55e;" id="iotClock">● LIVE IoT STREAM CONNECTED</div>
+        </div>
+
+        <div class="vitals-grid">
+          <div class="vital-tile">
+            <div class="vital-label">Heart Rate (ECG)</div>
+            <div class="vital-val c-hr" id="vHr">--</div>
+            <div class="vital-label">bpm</div>
+          </div>
+          <div class="vital-tile">
+            <div class="vital-label">Oxygen (SpO2)</div>
+            <div class="vital-val c-spo2" id="vSpo2">--</div>
+            <div class="vital-label">%</div>
+          </div>
+          <div class="vital-tile">
+            <div class="vital-label">Blood Pressure</div>
+            <div class="vital-val c-bp" id="vBp">--/--</div>
+            <div class="vital-label">mmHg</div>
+          </div>
+          <div class="vital-tile">
+            <div class="vital-label">Temperature</div>
+            <div class="vital-val c-temp" id="vTemp">--</div>
+            <div class="vital-label">°F</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="kiosk-card">
+          <h2 style="color:#ffffff; border-color:#1e293b;">Patient History (Read-Only)</h2>
+          <div id="mHistory" style="font-size:13px; color:#cbd5e1;"></div>
+        </div>
+
+        <div class="kiosk-card">
+          <h2 style="color:#ffffff; border-color:#1e293b;">Doctor Treatment Updates (Auto-Synced)</h2>
+          <div id="mNotes"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const token = localStorage.getItem("triageiq_token");
+    if (!token) window.location.href = "/";
+
+    let activeVisitId = new URLSearchParams(window.location.search).get("visit_id");
+    let iotWs = null;
+
+    // Listen for live doctor note updates
+    const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
+    function connectHospWS() {
+      const hospWs = new WebSocket(`${wsProto}://${window.location.host}/ws/hospital?token=${encodeURIComponent(token)}`);
+      hospWs.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.type === "treatment_updated" && String(msg.visit_id) === String(activeVisitId)) {
+          loadMonitorDetails(activeVisitId);
+        }
+      };
+      hospWs.onclose = () => setTimeout(connectHospWS, 3000);
+    }
+    connectHospWS();
+
+    async function loadBeds() {
+      const res = await fetch("/api/monitor/active-beds", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) window.location.href = "/";
+      const list = await res.json();
+      const sel = document.getElementById("bedSelect");
+      sel.innerHTML = `<option value="">-- Select Admitted Bed --</option>` +
+        list.map(v => `<option value="${v.visit_id}">${v.bed_code || 'Bed'} — ${v.mrn || v.temp_token} (${v.full_name})</option>`).join("");
+
+      if (activeVisitId) {
+        sel.value = activeVisitId;
+        switchMonitor(activeVisitId);
+      } else if (list.length > 0) {
+        sel.value = list[0].visit_id;
+        switchMonitor(list[0].visit_id);
+      }
+    }
+
+    async function loadMonitorDetails(visitId) {
+      const res = await fetch(`/api/monitor/visit/${visitId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) window.location.href = "/";
+      if (!res.ok) return;
+      const v = await res.json();
+
+      document.getElementById("monitorContent").style.display = "block";
+      document.getElementById("mPatient").textContent = `${v.bed_code || 'BED'} — ${v.full_name} (${v.mrn || v.temp_token})`;
+      document.getElementById("mSub").textContent =
+        `Department: ${v.routed_department} | Attending Doctor: ${v.doctor_name} | Severity: ${v.ai_severity}`;
+
+      document.getElementById("mHistory").innerHTML = `
+        <p><strong>Age/Gender:</strong> ${v.age || 'N/A'} / ${v.gender || 'N/A'} | <strong>Blood Group:</strong> ${v.blood_group || 'Unknown'}</p>
+        <p style="margin-top:6px;"><strong>Arrival Mode:</strong> ${v.arrival_mode}</p>
+        <p style="margin-top:6px;"><strong>Chief Complaint:</strong> ${v.chief_complaint || 'N/A'}</p>
+        <p style="margin-top:6px;"><strong>Guardian:</strong> ${v.guardian_name || 'N/A'} (${v.guardian_phone || 'N/A'})</p>
+        <p style="margin-top:6px;"><strong>Lab / Support Results:</strong><br>${v.support_requests.length ? v.support_requests.map(s => `• ${s.service_type}: ${s.result_notes || s.details}`).join("<br>") : "None"}</p>
+      `;
+
+      const notesEl = document.getElementById("mNotes");
+      if (v.treatment_notes.length === 0) {
+        notesEl.innerHTML = `<p style="color:#64748b; font-size:13px;">Waiting for doctor's treatment instructions...</p>`;
+      } else {
+        notesEl.innerHTML = v.treatment_notes.slice().reverse().map(n => `
+          <div class="ro-note">
+            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+              <span class="badge badge-blue">${n.note_type}</span>
+              <span style="color:#94a3b8; font-size:11px;">${n.doctor_name} • ${n.created_at}</span>
+            </div>
+            <div>${n.content}</div>
+          </div>
+        `).join("");
+      }
+    }
+
+    function switchMonitor(visitId) {
+      if (!visitId) return;
+      activeVisitId = visitId;
+      loadMonitorDetails(visitId);
+
+      if (iotWs) iotWs.close();
+      iotWs = new WebSocket(`${wsProto}://${window.location.host}/ws/monitor/${visitId}?token=${encodeURIComponent(token)}`);
+      iotWs.onmessage = (e) => {
+        const vit = JSON.parse(e.data);
+        document.getElementById("vHr").textContent = vit.heart_rate;
+        document.getElementById("vSpo2").textContent = vit.spo2;
+        document.getElementById("vBp").textContent = `${vit.systolic_bp}/${vit.diastolic_bp}`;
+        document.getElementById("vTemp").textContent = vit.temperature;
+        document.getElementById("iotClock").textContent = `● LIVE IoT STREAM (${vit.timestamp})`;
+      };
+    }
+
+    loadBeds();
+  </script>
+  <script src="/static/live3d.js"></script>
+</body>
+</html>

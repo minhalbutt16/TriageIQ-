@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Patient List, History &amp; Privacy</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="shellRoot">
+    <div id="statusMsg" class="alert-msg"></div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>All Patient Visits</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>MRN / Token</th><th>Patient</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="patientsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" id="detailCard" style="display:none;">
+        <h2 id="pTitle">Patient Profile &amp; Governance</h2>
+        <div id="pMeta" style="font-size:13px; background:rgba(15, 23, 42, 0.68); padding:10px; border-radius:8px; margin-bottom:12px;"></div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <button class="btn btn-teal btn-sm" onclick="genPatientQR()">View / Download Patient QR</button>
+          <button class="btn btn-outline btn-sm" onclick="toggleConsent()">Cross-Hospital Sharing Consent</button>
+          <button class="btn btn-outline btn-sm" onclick="submitCorrectionPrompt()">Request Data Correction</button>
+          <button class="btn btn-danger btn-sm" id="statusCritBtn" onclick="changeStatusPrompt()">Update Status (Critical / Deceased)</button>
+        </div>
+
+        <div id="adminDirectBar" style="display:none; gap:8px; flex-wrap:wrap; margin-bottom:12px; padding:10px; background:rgba(127, 29, 29, 0.28); border:1px solid #fca5a5; border-radius:8px;">
+          <span style="font-size:12px; font-weight:700; color:#fda4af; width:100%;">Admin Direct Data Control:</span>
+          <button class="btn btn-outline btn-sm" onclick="adminDirectEditPatient()">Direct Edit Patient</button>
+          <button class="btn btn-danger btn-sm" onclick="adminDirectDeleteVisit()">Direct Delete Visit</button>
+          <button class="btn btn-danger btn-sm" onclick="adminDirectDeletePatient()">Direct Delete Patient &amp; History</button>
+        </div>
+
+        <div id="qrBoxWrap" class="qr-box" style="display:none;">
+          <img id="pQrImg" src="" alt="Patient QR" />
+          <div id="pQrUid" style="font-family:monospace; font-weight:700; color:#0284c7;"></div>
+          <a id="pQrDownload" href="#" download="patient-qr.png" class="btn btn-outline btn-sm" style="margin-top:6px;">Download QR PNG</a>
+        </div>
+
+        <h3 style="font-size:14px; margin:14px 0 8px;">Medical History &amp; Treatment Timeline</h3>
+        <div id="historyTimeline"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/nav.js"></script>
+  <script>
+    const session = initTriageShell("Patients & Medical History");
+    const isAdmin = session && session.user && session.user.role === "admin";
+    let selectedVisit = null;
+
+    function esc(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showMsg(t, err = false) {
+      const b = document.getElementById("statusMsg");
+      b.textContent = t; b.className = "alert-msg " + (err ? "alert-error" : "alert-success"); b.style.display = "block";
+    }
+
+    async function loadPatients() {
+      const res = await fetch("/api/reception/visits?limit=100", { headers: { Authorization: `Bearer ${session.token}` } });
+      const list = await res.json();
+      document.getElementById("patientsBody").innerHTML = list.map(v => `
+        <tr>
+          <td><strong>${esc(v.mrn || v.temp_token)}</strong></td>
+          <td>${esc(v.full_name)}</td>
+          <td><span class="badge badge-blue">${esc(v.stage)}</span></td>
+          <td><button class="btn btn-outline btn-sm" onclick='openPatient(${JSON.stringify(v).replace(/'/g, "&#39;")})'>Manage</button></td>
+        </tr>
+      `).join("");
+    }
+
+    async function openPatient(v) {
+      selectedVisit = v;
+      document.getElementById("detailCard").style.display = "block";
+      document.getElementById("adminDirectBar").style.display = isAdmin ? "flex" : "none";
+      document.getElementById("qrBoxWrap").style.display = "none";
+      document.getElementById("pTitle").textContent = `${v.full_name} (${v.mrn || v.temp_token})`;
+      document.getElementById("pMeta").innerHTML = `
+        <strong>Patient ID:</strong> ${v.patient_id} | <strong>Visit ID:</strong> ${v.visit_id} | <strong>Age/Gender:</strong> ${esc(v.age || 'N/A')} / ${esc(v.gender || 'N/A')} | <strong>Blood:</strong> ${esc(v.blood_group || 'Unknown')}
+      `;
+      const res = await fetch(`/api/patients/${v.patient_id}/history`, { headers: { Authorization: `Bearer ${session.token}` } });
+      const h = await res.json();
+      const items = [
+        ...h.history_entries.map(e => ({ table: "patient_history_entries", id: e.id, title: e.entry_type, text: e.summary, date: e.recorded_at })),
+        ...h.treatment_notes.map(n => ({ table: "treatment_notes", id: n.id, title: n.note_type, text: n.content, date: n.created_at })),
+      ];
+      document.getElementById("historyTimeline").innerHTML = items.length ? items.map(it => `
+        <div style="border:1px solid #e2e8f0; border-radius:8px; padding:10px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div>
+            <span class="badge badge-blue">${esc(it.title)}</span> <span style="font-size:11px; color:#64748b;">${esc(it.date)}</span>
+            <div style="font-size:13px; margin-top:4px;">${esc(it.text)}</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${isAdmin ? `
+              <button class="btn btn-outline btn-sm" onclick="adminDirectEditHistory('${it.table}', ${it.id}, '${esc(it.text)}')">Edit</button>
+              <button class="btn btn-danger btn-sm" onclick="adminDirectDeleteHistory('${it.table}', ${it.id})">Direct Delete</button>
+            ` : `
+              <button class="btn btn-outline btn-sm" onclick="requestDelete('${it.table}', ${it.id})">Request Delete</button>
+            `}
+          </div>
+        </div>
+      `).join("") : `<p style="color:#64748b; font-size:13px;">No medical history entries recorded yet.</p>`;
+    }
+
+    async function adminDirectEditPatient() {
+      if (!selectedVisit || !isAdmin) return;
+      const full_name = prompt("Corrected Full Name:", selectedVisit.full_name || "");
+      if (full_name === null) return;
+      const ageRaw = prompt("Corrected Age (leave blank to keep):", selectedVisit.age ?? "");
+      const reason = prompt("Required Audit Reason for Admin edit:");
+      if (!reason || reason.trim().length < 3) return showMsg("Audit reason (min 3 chars) is required.", true);
+      const body = { reason: reason.trim() };
+      if (full_name.trim()) body.full_name = full_name.trim();
+      if (ageRaw !== null && ageRaw.trim() !== "") body.age = Number(ageRaw);
+      const res = await fetch(`/api/admin/records/patients/${selectedVisit.patient_id}`, {
+        method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify(body),
+      });
+      const d = await res.json();
+      showMsg(d.message || d.detail, !res.ok);
+      if (res.ok) loadPatients();
+    }
+
+    async function adminDirectDeleteVisit() {
+      if (!selectedVisit || !isAdmin) return;
+      if (!confirm(`PERMANENTLY delete Visit #${selectedVisit.visit_id} for ${selectedVisit.full_name}?`)) return;
+      const reason = prompt("Required Audit Reason for deleting this wrong visit:");
+      if (!reason || reason.trim().length < 3) return showMsg("Audit reason (min 3 chars) is required.", true);
+      const res = await fetch(`/api/admin/records/visits/${selectedVisit.visit_id}?confirm=true&reason=${encodeURIComponent(reason.trim())}`, {
+        method: "DELETE", headers: { Authorization: `Bearer ${session.token}` },
+      });
+      const d = await res.json();
+      showMsg(d.message || d.detail, !res.ok);
+      if (res.ok) {
+        document.getElementById("detailCard").style.display = "none";
+        loadPatients();
+      }
+    }
+
+    async function adminDirectDeletePatient() {
+      if (!selectedVisit || !isAdmin) return;
+      if (!confirm(`PERMANENTLY delete Patient ${selectedVisit.full_name} and ALL visits/history?`)) return;
+      const reason = prompt("Required Audit Reason for deleting this patient record:");
+      if (!reason || reason.trim().length < 3) return showMsg("Audit reason (min 3 chars) is required.", true);
+      const res = await fetch(`/api/admin/records/patients/${selectedVisit.patient_id}?confirm=true&reason=${encodeURIComponent(reason.trim())}`, {
+        method: "DELETE", headers: { Authorization: `Bearer ${session.token}` },
+      });
+      const d = await res.json();
+      showMsg(d.message || d.detail, !res.ok);
+      if (res.ok) {
+        document.getElementById("detailCard").style.display = "none";
+        loadPatients();
+      }
+    }
+
+    async function adminDirectEditHistory(table, recordId, currentText) {
+      if (!isAdmin) return;
+      const updated = prompt("Edit history / note text:", currentText);
+      if (!updated || !updated.trim()) return;
+      const reason = prompt("Required Audit Reason for editing history entry:");
+      if (!reason || reason.trim().length < 3) return showMsg("Audit reason is required.", true);
+      const res = await fetch(`/api/admin/history/${table}/${recordId}`, {
+        method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ summary_or_content: updated.trim(), reason: reason.trim() }),
+      });
+      const d = await res.json();
+      showMsg(d.message || d.detail, !res.ok);
+      if (res.ok) openPatient(selectedVisit);
+    }
+
+    async function adminDirectDeleteHistory(table, recordId) {
+      if (!isAdmin) return;
+      if (!confirm(`PERMANENTLY delete ${table} #${recordId}?`)) return;
+      const reason = prompt("Required Audit Reason for permanent deletion:");
+      if (!reason || reason.trim().length < 3) return showMsg("Audit reason is required.", true);
+      const res = await fetch(`/api/admin/history/${table}/${recordId}?confirm=true&reason=${encodeURIComponent(reason.trim())}`, {
+        method: "DELETE", headers: { Authorization: `Bearer ${session.token}` },
+      });
+      const d = await res.json();
+      showMsg(d.message || d.detail, !res.ok);
+      if (res.ok) openPatient(selectedVisit);
+    }
+
+    async function genPatientQR() {
+      if (!selectedVisit) return;
+      const res = await fetch(`/api/qr/patient/${selectedVisit.patient_id}/generate`, {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` }, body: JSON.stringify({}),
+      });
+      const d = await res.json();
+      if (!res.ok) return showMsg(d.detail || "Failed", true);
+      document.getElementById("qrBoxWrap").style.display = "block";
+      document.getElementById("pQrImg").src = d.image_url;
+      document.getElementById("pQrUid").textContent = d.qr_uid;
+      document.getElementById("pQrDownload").href = d.image_url;
+    }
+
+    async function toggleConsent() {
+      if (!selectedVisit) return;
+      const allow = confirm("Allow cross-hospital QR sharing of full history? Click OK to ALLOW full sharing, Cancel to RESTRICT to emergency basics.");
+      const res = await fetch(`/api/patients/${selectedVisit.patient_id}/consent`, {
+        method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ allow_cross_hospital_access: allow, share_full_history: allow, share_medications: allow, share_lab_reports: allow }),
+      });
+      const d = await res.json();
+      showMsg(d.message || d.detail, !res.ok);
+    }
+
+    async function requestDelete(table, recordId) {
+      const reason = prompt("Enter reason for requesting Admin approval to delete this record:");
+      if (!reason) return;
+      const res = await fetch("/api/governance/deletions", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ patient_id: selectedVisit.patient_id, target_table: table, target_record_id: recordId, reason }),
+      });
+      const d = await res.json();
+      showMsg(d.message || d.detail, !res.ok);
+    }
+
+    async function submitCorrectionPrompt() {
+      if (!selectedVisit) return;
+      const wrong_data = prompt("What data is wrong?");
+      const correct_data = prompt("What should the correct data be?");
+      const reason = prompt("Reason for correction:");
+      if (!wrong_data || !correct_data || !reason) return;
+      const res = await fetch("/api/governance/corrections", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ target_table: "patients", target_record_id: selectedVisit.patient_id, wrong_data, correct_data, reason }),
+      });
+      const d = await res.json();
+      showMsg(d.message || d.detail, !res.ok);
+    }
+
+    async function changeStatusPrompt() {
+      if (!selectedVisit) return;
+      const st = prompt("Enter new status (Admitted, Under Treatment, Critical, Discharged, Deceased, Transferred):");
+      if (!st) return;
+      const reason = prompt(`Enter reason for status '${st}':`) || "Clinical update";
+      const ok = !["Critical", "Deceased"].includes(st) || confirm(`Confirm marking patient ${st}? This action is audited.`);
+      if (!ok) return;
+      const res = await fetch(`/api/visits/${selectedVisit.visit_id}/status`, {
+        method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ patient_status: st, reason, confirm: ok }),
+      });
+      const d = await res.json();
+      showMsg(res.ok ? `Status updated to ${d.patient_status}` : d.detail, !res.ok);
+      loadPatients();
+    }
+
+    loadPatients();
+  </script>
+</body>
+</html>

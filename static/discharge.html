@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Step 8: Recovery, Discharge, QR &amp; Patient History</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    .dis-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+      background: rgba(15, 23, 42, 0.78);
+    }
+    .dis-active { border-left: 5px solid #0284c7; }
+    .dis-archived { border-left: 5px solid #10b981; background: rgba(6, 78, 59, 0.25); }
+    .qr-mini {
+      width: 68px;
+      height: 68px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.78);
+      padding: 3px;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="shellRoot">
+    <div id="statusMsg" class="alert-msg"></div>
+
+    <!-- Patient History Form & Selected Patient QR -->
+    <div class="card" id="historyFormCard">
+      <h2>
+        <span>Add Patient History Form (Included in QR &amp; Discharge PDF)</span>
+        <span class="badge badge-teal" id="selectedPatientBadge">Select a Patient Below</span>
+      </h2>
+      <div class="grid-2" style="align-items:start;">
+        <form id="historyForm">
+          <div class="form-row">
+            <div class="form-group">
+              <label>Patient / Visit *</label>
+              <select id="hf_visit" required onchange="onHistoryPatientChange()"></select>
+            </div>
+            <div class="form-group">
+              <label>History Entry Type *</label>
+              <select id="hf_type">
+                <option value="History">Medical History</option>
+                <option value="Diagnosis">Diagnosis</option>
+                <option value="Procedure">Procedure / Surgery</option>
+                <option value="Note">Discharge / Follow-up Note</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Chronic Diseases</label>
+              <input type="text" id="hf_chronic" placeholder="e.g. Diabetes Type 2, Hypertension" />
+            </div>
+            <div class="form-group">
+              <label>Allergies Summary</label>
+              <input type="text" id="hf_allergies" placeholder="e.g. Penicillin, Aspirin, None" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>History Summary *</label>
+            <input type="text" id="hf_summary" required minlength="2" placeholder="e.g. 5-year history of hypertension, recovered post-op day 3" />
+          </div>
+          <div class="form-group">
+            <label>Detailed Clinical / Follow-up Instructions</label>
+            <textarea id="hf_details" rows="2" placeholder="Past surgeries, family history, recovery milestones, or follow-up instructions..."></textarea>
+          </div>
+          <button type="submit" class="btn btn-teal" style="width:auto;">Save to Patient History &amp; Sync QR/PDF</button>
+        </form>
+
+        <div>
+          <div id="hfQrPreview" class="qr-box" style="margin-top:0; display:none;">
+            <div style="font-size:12px; font-weight:700; color:#38bdf8;">Active Cross-Hospital Patient QR</div>
+            <img id="hfQrImg" src="" alt="Patient QR" />
+            <div id="hfQrCodeText" style="font-family:monospace; font-weight:700; color:#0284c7; margin-bottom:6px;"></div>
+            <a id="hfQrDl" href="#" download="patient-qr.png" class="btn btn-outline btn-sm">Download QR PNG</a>
+          </div>
+          <h3 style="font-size:13px; margin:12px 0 6px; color:#e2e8f0;">Recorded History Timeline for Selected Patient</h3>
+          <div id="hfTimeline" style="max-height:220px; overflow-y:auto; font-size:12px; color:#94a3b8;">Select a patient to view recorded history.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Left: Admitted Patients Ready for Discharge -->
+      <div class="card">
+        <h2>Admitted Patients (Process Recovery &amp; Discharge)</h2>
+        <p style="font-size:13px; color:#64748b; margin-bottom:12px;">
+          Marking a patient recovered releases their Hospital Bed, syncs their QR, and generates the printable Treatment &amp; History PDF.
+        </p>
+        <div id="admittedSection">Loading...</div>
+      </div>
+
+      <!-- Right: Discharged Patient Archive & PDF Printing -->
+      <div class="card">
+        <h2>Discharged Patient Archive (Reception Print Desk)</h2>
+        <p style="font-size:13px; color:#64748b; margin-bottom:12px;">
+          Every PDF includes the scannable <strong>Patient QR Code</strong> and complete <strong>Patient History</strong>.
+        </p>
+        <div id="archivedSection">Loading...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-size QR Modal -->
+  <div class="modal-backdrop" id="qrModal">
+    <div class="modal-card" style="max-width:400px; text-align:center;">
+      <h2 id="qrModalTitle" style="justify-content:center;">Patient Discharge QR</h2>
+      <div class="qr-box" style="margin-top:8px;">
+        <img id="qrModalImg" src="" alt="Patient QR" style="width:200px; height:200px;" />
+        <div id="qrModalUid" style="font-family:monospace; font-weight:700; color:#0284c7; margin:8px 0;"></div>
+        <p style="font-size:12px; color:#64748b;">Scan in TriageIQ Cross-Hospital QR Portal for consented medical history.</p>
+      </div>
+      <div style="display:flex; gap:10px; justify-content:center; margin-top:14px;">
+        <a id="qrModalDownload" href="#" download="patient-qr.png" class="btn btn-teal btn-sm">Download PNG</a>
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('qrModal').style.display='none'">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/nav.js"></script>
+  <script>
+    const session = initTriageShell("Step 8: Discharge, QR & Patient History");
+    let visitsCache = [];
+
+    function esc(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showMessage(text, isError = false) {
+      const box = document.getElementById("statusMsg");
+      box.textContent = text;
+      box.className = "alert-msg " + (isError ? "alert-error" : "alert-success");
+      box.style.display = "block";
+    }
+
+    function openQrModal(name, qrUid, imgUrl) {
+      document.getElementById("qrModalTitle").textContent = `${name} — Patient QR`;
+      document.getElementById("qrModalImg").src = imgUrl;
+      document.getElementById("qrModalUid").textContent = qrUid;
+      document.getElementById("qrModalDownload").href = imgUrl;
+      document.getElementById("qrModal").style.display = "flex";
+    }
+
+    function selectForHistory(visitId) {
+      document.getElementById("hf_visit").value = String(visitId);
+      onHistoryPatientChange();
+      document.getElementById("historyFormCard").scrollIntoView({ behavior: "smooth" });
+      document.getElementById("hf_summary").focus();
+    }
+
+    function onHistoryPatientChange() {
+      const vid = Number(document.getElementById("hf_visit").value);
+      const v = visitsCache.find(x => x.visit_id === vid);
+      if (!v) {
+        document.getElementById("hfQrPreview").style.display = "none";
+        document.getElementById("selectedPatientBadge").textContent = "Select a Patient";
+        document.getElementById("hfTimeline").textContent = "No patient selected.";
+        return;
+      }
+      document.getElementById("selectedPatientBadge").textContent = `${v.full_name} (${v.mrn || v.temp_token})`;
+      document.getElementById("hf_chronic").value = v.chronic_diseases || "";
+      document.getElementById("hf_allergies").value = v.allergies_summary || "";
+      document.getElementById("hfQrPreview").style.display = "block";
+      document.getElementById("hfQrImg").src = v.qr_image_url;
+      document.getElementById("hfQrCodeText").textContent = v.patient_qr_uid;
+      document.getElementById("hfQrDl").href = v.qr_image_url;
+
+      const hist = v.history_entries || [];
+      document.getElementById("hfTimeline").innerHTML = hist.length ? hist.map(h => `
+        <div style="border:1px solid rgba(148,163,184,0.22); border-radius:8px; padding:8px; margin-bottom:6px; background:rgba(15, 23, 42, 0.68);">
+          <span class="badge badge-blue">${esc(h.entry_type)}</span>
+          <span style="color:#64748b; margin-left:4px;">${esc(h.recorded_at)}</span>
+          <div style="font-weight:600; color:#f8fafc; margin-top:3px;">${esc(h.summary)}</div>
+          ${h.details ? `<div style="color:#94a3b8;">${esc(h.details)}</div>` : ""}
+        </div>
+      `).join("") : `<p style="color:#64748b;">No patient history form entries recorded yet. Use the form on the left to add one.</p>`;
+    }
+
+    document.getElementById("historyForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const vid = Number(document.getElementById("hf_visit").value);
+      const v = visitsCache.find(x => x.visit_id === vid);
+      if (!v) return showMessage("Please select a patient first.", true);
+
+      const res = await fetch(`/api/discharge/patients/${v.patient_id}/history-form`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({
+          visit_id: v.visit_id,
+          entry_type: document.getElementById("hf_type").value,
+          summary: document.getElementById("hf_summary").value.trim(),
+          details: document.getElementById("hf_details").value.trim() || null,
+          chronic_diseases: document.getElementById("hf_chronic").value.trim() || null,
+          allergies_summary: document.getElementById("hf_allergies").value.trim() || null,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) return showMessage(d.detail || "Could not save history form", true);
+
+      showMessage(d.message);
+      document.getElementById("hf_summary").value = "";
+      document.getElementById("hf_details").value = "";
+      await loadPatients(vid);
+    });
+
+    async function completeDischarge(visitId) {
+      const summary = document.getElementById(`sum_${visitId}`).value.trim()
+        || "Patient recovered well and cleared for discharge.";
+
+      const res = await fetch(`/api/discharge/visits/${visitId}/complete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ discharge_summary: summary }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Discharge failed", true);
+
+      showMessage(`Patient ${data.full_name} discharged & bed released! QR ${data.patient_qr_uid} ready on PDF.`);
+      loadPatients(visitId);
+    }
+
+    async function openDischargePDF(visitId) {
+      const res = await fetch(`/api/discharge/visits/${visitId}/pdf`, {
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        return showMessage(err.detail || "Could not generate PDF (Reception/Doctor/Admin only)", true);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank");
+    }
+
+    async function loadPatients(keepSelectedVisitId = null) {
+      const res = await fetch("/api/discharge/patients", {
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      if (res.status === 401) return window.shellLogout();
+      visitsCache = await res.json();
+
+      const sel = document.getElementById("hf_visit");
+      const prevVal = keepSelectedVisitId || Number(sel.value) || (visitsCache[0] ? visitsCache[0].visit_id : "");
+      sel.innerHTML = visitsCache.length
+        ? visitsCache.map(v => `<option value="${v.visit_id}">${esc(v.full_name)} (${esc(v.mrn || v.temp_token)} — ${esc(v.stage)})</option>`).join("")
+        : `<option value="">No admitted or discharged patients</option>`;
+      if (prevVal && visitsCache.some(v => v.visit_id === Number(prevVal))) {
+        sel.value = String(prevVal);
+      }
+      onHistoryPatientChange();
+
+      const admitted = visitsCache.filter(v => v.stage === "admitted");
+      const discharged = visitsCache.filter(v => v.stage === "discharged");
+
+      const admEl = document.getElementById("admittedSection");
+      admEl.innerHTML = admitted.length ? admitted.map(v => `
+        <div class="dis-card dis-active">
+          <div style="display:flex; gap:12px; align-items:flex-start;">
+            <img class="qr-mini" src="${esc(v.qr_image_url)}" alt="QR" title="${esc(v.patient_qr_uid)}" />
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                <strong>${esc(v.mrn || v.temp_token)} — ${esc(v.full_name)}</strong>
+                <span class="badge badge-blue">Bed: ${esc(v.bed_code || 'N/A')} (${esc(v.routed_department)})</span>
+              </div>
+              <div style="font-size:12px; color:#94a3b8; margin:5px 0;">
+                Doctor: ${esc(v.doctor_name || 'N/A')} | Notes: ${v.treatment_notes.length} | History Entries: ${(v.history_entries || []).length}<br/>
+                QR: <code>${esc(v.patient_qr_uid)}</code>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+                <button class="btn btn-outline btn-sm" onclick="openQrModal('${esc(v.full_name)}', '${esc(v.patient_qr_uid)}', '${esc(v.qr_image_url)}')">View QR</button>
+                <button class="btn btn-teal btn-sm" onclick="selectForHistory(${v.visit_id})">+ Add History Form</button>
+                <button class="btn btn-outline btn-sm" onclick="openDischargePDF(${v.visit_id})">Preview PDF (with QR)</button>
+              </div>
+              <div class="form-group" style="margin-bottom:8px;">
+                <input type="text" id="sum_${v.visit_id}" placeholder="Discharge instructions (e.g. Recovered, continue oral meds 5 days)" />
+              </div>
+              <button class="btn btn-success btn-sm" onclick="completeDischarge(${v.visit_id})">
+                Mark Recovered, Free Bed &amp; Discharge
+              </button>
+            </div>
+          </div>
+        </div>
+      `).join("") : `<p style="color:#64748b; font-size:13px;">No currently admitted patients awaiting discharge.</p>`;
+
+      const arcEl = document.getElementById("archivedSection");
+      arcEl.innerHTML = discharged.length ? discharged.map(v => `
+        <div class="dis-card dis-archived">
+          <div style="display:flex; gap:12px; align-items:flex-start;">
+            <img class="qr-mini" src="${esc(v.qr_image_url)}" alt="QR" title="${esc(v.patient_qr_uid)}" />
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                <div>
+                  <strong>${esc(v.mrn || v.temp_token)} — ${esc(v.full_name)}</strong>
+                  <span class="badge badge-green">DISCHARGED</span>
+                </div>
+                <button class="btn btn-primary btn-sm" style="width:auto;" onclick="openDischargePDF(${v.visit_id})">
+                  Print / Download PDF (with QR &amp; History)
+                </button>
+              </div>
+              <div style="font-size:12px; color:#94a3b8; margin-top:6px;">
+                Dept: ${esc(v.routed_department || 'N/A')} | Doctor: ${esc(v.doctor_name || 'N/A')} | History Entries: ${(v.history_entries || []).length}<br/>
+                Admitted: ${esc(v.admitted_at)} | Discharged: ${esc(v.discharged_at)} | QR: <code>${esc(v.patient_qr_uid)}</code><br/>
+                Summary: <em>${esc(v.discharge_summary || 'N/A')}</em>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                <button class="btn btn-outline btn-sm" onclick="openQrModal('${esc(v.full_name)}', '${esc(v.patient_qr_uid)}', '${esc(v.qr_image_url)}')">View / Print QR</button>
+                <button class="btn btn-teal btn-sm" onclick="selectForHistory(${v.visit_id})">+ Add History Form</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `).join("") : `<p style="color:#64748b; font-size:13px;">No discharged patients archived yet.</p>`;
+    }
+
+    loadPatients();
+  </script>
+</body>
+</html>

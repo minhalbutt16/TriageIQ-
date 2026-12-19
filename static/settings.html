@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Profile &amp; Security Settings</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="shellRoot">
+    <div id="statusMsg" class="alert-msg"></div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>My Profile</h2>
+        <div id="profileInfo" style="font-size:14px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Change Password (Strong Password Policy)</h2>
+        <form id="pwForm">
+          <div class="form-group"><label>Current Password</label><input type="password" id="cur_pw" required /></div>
+          <div class="form-group"><label>New Strong Password</label><input type="password" id="new_pw" required placeholder="Min 8 chars: Upper, Lower, Number, Special" /></div>
+          <button type="submit" class="btn btn-primary">Update Password</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/nav.js"></script>
+  <script>
+    const session = initTriageShell("Profile & Settings");
+    document.getElementById("profileInfo").innerHTML = `
+      <p><strong>Name:</strong> ${session.user.full_name}</p>
+      <p style="margin-top:6px;"><strong>Username:</strong> ${session.user.username}</p>
+      <p style="margin-top:6px;"><strong>Role:</strong> <span class="badge badge-blue">${session.user.role}</span></p>
+      <p style="margin-top:6px;"><strong>Hospital ID:</strong> ${session.user.hospital_id || 'Global'}</p>
+      <p style="margin-top:6px;"><strong>Department:</strong> ${session.user.department || 'General'}</p>
+    `;
+
+    document.getElementById("pwForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ current_password: cur_pw.value, new_password: new_pw.value }),
+      });
+      const d = await res.json();
+      const b = document.getElementById("statusMsg");
+      b.textContent = d.message || d.detail;
+      b.className = "alert-msg " + (res.ok ? "alert-success" : "alert-error");
+      b.style.display = "block";
+      if (res.ok) e.target.reset();
+    });
+  </script>
+</body>
+</html>

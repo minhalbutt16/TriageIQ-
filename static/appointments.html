@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Appointment Management</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="shellRoot">
+    <div id="statusMsg" class="alert-msg"></div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Schedule Appointment</h2>
+        <form id="apptForm">
+          <div class="form-group"><label>Patient ID *</label><input type="number" id="a_pid" required placeholder="e.g. 1" /></div>
+          <div class="form-group"><label>Doctor *</label><select id="a_doc"></select></div>
+          <div class="form-group"><label>Date &amp; Time *</label><input type="datetime-local" id="a_dt" required /></div>
+          <div class="form-group"><label>Reason</label><input type="text" id="a_reason" placeholder="Follow-up consultation" /></div>
+          <button type="submit" class="btn btn-primary">Book Appointment</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Appointments Schedule</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Patient</th><th>Doctor</th><th>Scheduled</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="apptBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/nav.js"></script>
+  <script>
+    const session = initTriageShell("Appointment Management");
+    function showMsg(t, err = false) {
+      const b = document.getElementById("statusMsg");
+      b.textContent = t; b.className = "alert-msg " + (err ? "alert-error" : "alert-success"); b.style.display = "block";
+    }
+
+    async function loadData() {
+      const [dRes, aRes] = await Promise.all([
+        fetch("/api/hospital/doctors", { headers: { Authorization: `Bearer ${session.token}` } }),
+        fetch("/api/appointments", { headers: { Authorization: `Bearer ${session.token}` } }),
+      ]);
+      if (dRes.ok) {
+        const docs = await dRes.json();
+        document.getElementById("a_doc").innerHTML = docs.map(d => `<option value="${d.id}">${d.full_name} (${d.department})</option>`).join("");
+      }
+      if (aRes.ok) {
+        const appts = await aRes.json();
+        document.getElementById("apptBody").innerHTML = appts.length ? appts.map(a => `
+          <tr>
+            <td><strong>${a.patient_name}</strong></td>
+            <td>${a.doctor_name}</td>
+            <td>${a.scheduled_at}</td>
+            <td><span class="badge badge-blue">${a.status}</span></td>
+            <td style="display:flex; gap:4px;">
+              <button class="btn btn-outline btn-sm" onclick="setStatus(${a.id}, 'checked_in')">Check In</button>
+              <button class="btn btn-success btn-sm" onclick="setStatus(${a.id}, 'completed')">Complete</button>
+            </td>
+          </tr>
+        `).join("") : `<tr><td colspan="5">No appointments scheduled.</td></tr>`;
+      }
+    }
+
+    document.getElementById("apptForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/appointments", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({
+          patient_id: Number(a_pid.value), doctor_id: Number(a_doc.value),
+          scheduled_at: a_dt.value + ":00", reason: a_reason.value || null,
+        }),
+      });
+      const d = await res.json();
+      showMsg(res.ok ? "Appointment booked!" : d.detail, !res.ok);
+      loadData();
+    });
+
+    async function setStatus(id, st) {
+      await fetch(`/api/appointments/${id}/status`, {
+        method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ status: st }),
+      });
+      loadData();
+    }
+    loadData();
+  </script>
+</body>
+</html>

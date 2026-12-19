@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Hospital Statistics Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="shellRoot">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+      <select id="hospitalFilter" style="max-width:300px;" onchange="loadStats()">
+        <option value="">All Hospitals (Combined View)</option>
+      </select>
+      <button class="btn btn-outline btn-sm" onclick="loadStats()">Refresh Live Metrics</button>
+    </div>
+
+    <div class="kpi-grid" id="kpiCards">Loading statistics...</div>
+
+    <div class="card">
+      <h2>
+        <span>Live 3D Neon Telemetry Curve (7-Day Admissions, Discharges &amp; Critical)</span>
+        <span class="badge badge-blue"><span class="live-dot"></span>Live Updating</span>
+      </h2>
+      <canvas id="statsWaveCanvas" style="width:100%; height:220px; display:block;"></canvas>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Patient Status Breakdown</h2>
+        <div id="statusChart"></div>
+      </div>
+
+      <div class="card">
+        <h2>Department-Wise Patient Count</h2>
+        <div id="deptChart"></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Daily Admissions &amp; Discharges (Last 7 Days)</h2>
+        <div id="dailyChart"></div>
+      </div>
+
+      <div class="card">
+        <h2>Doctor Workload &amp; Monthly Performance</h2>
+        <div id="monthlySummary" class="glass-panel" style="margin-bottom:14px; font-size:13px;"></div>
+        <div id="doctorChart"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/nav.js"></script>
+  <script>
+    const session = initTriageShell("Hospital Statistics");
+
+    async function loadHospitals() {
+      const res = await fetch("/api/hospitals", { headers: { Authorization: `Bearer ${session.token}` } });
+      if (!res.ok) return;
+      const list = await res.json();
+      const sel = document.getElementById("hospitalFilter");
+      list.forEach(h => {
+        const opt = document.createElement("option");
+        opt.value = h.id;
+        opt.textContent = `${h.name} (${h.code})`;
+        sel.appendChild(opt);
+      });
+    }
+
+    function renderBars(elId, items, color = "") {
+      const maxVal = Math.max(1, ...items.map(i => i.value));
+      document.getElementById(elId).innerHTML = items.map(i => `
+        <div class="bar-row">
+          <div style="width:140px; font-weight:600; color:#e2e8f0;">${i.label}</div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width:${Math.round((i.value / maxVal) * 100)}%; ${color ? `background:${color};` : ''}"></div>
+          </div>
+          <div style="width:45px; text-align:right; font-weight:700;">${i.value}</div>
+        </div>
+      `).join("");
+    }
+
+    async function loadStats() {
+      const hid = document.getElementById("hospitalFilter").value;
+      const url = hid ? `/api/stats/dashboard?hospital_id=${hid}` : "/api/stats/dashboard";
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${session.token}` } });
+      if (!res.ok) return;
+      const { kpis, charts } = await res.json();
+
+      document.getElementById("kpiCards").innerHTML = `
+        <div class="kpi-card"><div class="kpi-label">Total Registered</div><div class="kpi-value">${kpis.total_registered_patients}</div></div>
+        <div class="kpi-card teal"><div class="kpi-label">Total Admitted</div><div class="kpi-value">${kpis.total_admitted_patients}</div></div>
+        <div class="kpi-card green"><div class="kpi-label">Total Discharged</div><div class="kpi-value">${kpis.total_discharged_patients}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Currently Admitted</div><div class="kpi-value">${kpis.currently_admitted_patients}</div></div>
+        <div class="kpi-card red"><div class="kpi-label">Critical Condition</div><div class="kpi-value">${kpis.critical_patients}</div></div>
+        <div class="kpi-card red"><div class="kpi-label">Deceased</div><div class="kpi-value">${kpis.deceased_patients}</div></div>
+        <div class="kpi-card teal"><div class="kpi-label">Available / Total Doctors</div><div class="kpi-value">${kpis.available_doctors} / ${kpis.total_doctors}</div></div>
+        <div class="kpi-card amber"><div class="kpi-label">Appointments Today</div><div class="kpi-value">${kpis.appointments_today}</div></div>
+        <div class="kpi-card green"><div class="kpi-label">Beds Free / Occupied</div><div class="kpi-value">${kpis.beds_available} / ${kpis.beds_occupied}</div><div class="kpi-sub">Total Beds: ${kpis.beds_total}</div></div>
+        <div class="kpi-card teal"><div class="kpi-label">Ventilators / Scan Rooms</div><div class="kpi-value">${kpis.ventilators_total ?? 0} / ${kpis.scan_rooms_total ?? 0}</div><div class="kpi-sub">Ambulances: ${kpis.ambulances_total ?? 0} | Pharm/Blood: ${kpis.pharmacy_units_total ?? 0}/${kpis.blood_bank_units_total ?? 0}</div></div>
+      `;
+
+      renderBars("statusChart", Object.entries(charts.status_breakdown).map(([label, value]) => ({ label, value })));
+      renderBars("deptChart", Object.entries(charts.department_counts).map(([label, value]) => ({ label, value })), "linear-gradient(90deg, #0d9488, #0284c7)");
+
+      document.getElementById("dailyChart").innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Admissions</th><th>Discharges</th><th>Critical</th></tr></thead>
+            <tbody>
+              ${charts.daily_admissions_discharges.map((d, idx) => `
+                <tr>
+                  <td><strong>${d.date}</strong></td>
+                  <td><span class="badge badge-blue">${d.admissions}</span></td>
+                  <td><span class="badge badge-green">${d.discharges}</span></td>
+                  <td><span class="badge badge-red">${charts.critical_trend[idx]?.critical || 0}</span></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+
+      const ms = charts.monthly_summary;
+      document.getElementById("monthlySummary").innerHTML = `
+        <strong>${ms.month} Summary:</strong> Visits: <strong>${ms.monthly_visits}</strong> | Discharges: <strong>${ms.monthly_discharges}</strong> | Bed Utilization: <strong>${ms.bed_utilization_pct}%</strong>
+      `;
+      renderBars("doctorChart", charts.doctor_counts.map(d => ({ label: d.doctor_name, value: d.patients })));
+      if (window.Triage3D && charts.daily_admissions_discharges) {
+        window.Triage3D.drawNeonWaveChart(
+          document.getElementById("statsWaveCanvas"),
+          charts.daily_admissions_discharges.map(d => d.date),
+          [
+            { color: "#38bdf8", fill: "rgba(56,189,248,0.24)", values: charts.daily_admissions_discharges.map(d => d.admissions) },
+            { color: "#8b5cf6", fill: "rgba(139,92,246,0.22)", values: charts.daily_admissions_discharges.map(d => d.discharges) },
+            { color: "#fb7185", fill: "rgba(251,113,133,0.16)", values: charts.critical_trend.map(d => d.critical) },
+          ]
+        );
+        window.Triage3D.init3DTilt();
+      }
+    }
+
+    loadHospitals();
+    loadStats();
+    setInterval(loadStats, 8000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: triageiq
+      POSTGRES_USER: triageiq
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-triageiq_secure_pw}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      TRIAGEIQ_SECRET_KEY: ${TRIAGEIQ_SECRET_KEY:-replace-with-random-secret-before-deploy}
+      DATABASE_URL: postgresql+psycopg2://triageiq:${POSTGRES_PASSWORD:-triageiq_secure_pw}@db:5432/triageiq
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    depends_on:
+      - db
+
+volumes:
+  pgdata:

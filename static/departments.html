@@ -1,0 +1,182 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Step 4: Department Transfers (OPD / OT / ICU)</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    .filter-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .patient-history-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 14px;
+      background: rgba(15, 23, 42, 0.78);
+    }
+    .dept-OPD { border-left: 6px solid #16a34a; }
+    .dept-OT  { border-left: 6px solid #f59e0b; }
+    .dept-ICU { border-left: 6px solid #dc2626; }
+    .history-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+      background: rgba(15, 23, 42, 0.65);
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar topbar-legacy">
+    <div class="brand">TriageIQ <span>Step 4: AI Report-Based Department Transfer</span></div>
+    <div class="nav-links">
+      <a href="/reception">1. Reception</a>
+      <a href="/scan-room">2. Scan Room</a>
+      <a href="/lab">3. Lab & Support</a>
+      <a href="/departments" class="active">4. Departments</a>
+      <a href="/alerts">5. Alerts & Beds</a>
+      <a href="/doctor">6. Doctor Tablet</a>
+      <a href="/monitor">7. Bedside Monitor</a>
+      <a href="/discharge">8. Discharge &amp; PDF</a>
+      <span id="userBadge" style="color:#94a3b8; font-size:13px; margin-left:8px;"></span>
+      <button class="btn-nav" onclick="logout()">Logout</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div id="statusMsg" class="alert-msg"></div>
+
+    <div class="card">
+      <h2>Receiving Department Queues (OPD / OT / ICU)</h2>
+      <div class="filter-bar">
+        <button class="btn btn-outline btn-sm" onclick="setFilter('ALL')">All Patients</button>
+        <button class="btn btn-outline btn-sm" onclick="setFilter('OPD')">OPD (Normal Follow-up)</button>
+        <button class="btn btn-outline btn-sm" onclick="setFilter('OT')">OT (Operation Theater)</button>
+        <button class="btn btn-outline btn-sm" onclick="setFilter('ICU')">ICU (Critical Care)</button>
+      </div>
+
+      <div id="deptQueue"></div>
+    </div>
+  </div>
+
+  <script>
+    const token = localStorage.getItem("triageiq_token");
+    const user = JSON.parse(localStorage.getItem("triageiq_user") || "null");
+    let currentFilter = "ALL";
+
+    if (!token || !user) window.location.href = "/";
+    else document.getElementById("userBadge").textContent = `${user.full_name} (${user.role})`;
+
+    function logout() {
+      localStorage.clear();
+      window.location.href = "/";
+    }
+
+    function showMessage(text, isError = false) {
+      const box = document.getElementById("statusMsg");
+      box.textContent = text;
+      box.className = "alert-msg " + (isError ? "alert-error" : "alert-success");
+      box.style.display = "block";
+    }
+
+    function setFilter(dept) {
+      currentFilter = dept;
+      loadQueue();
+    }
+
+    const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
+    function connectDeptWS() {
+      const ws = new WebSocket(`${wsProto}://${window.location.host}/ws/hospital?token=${encodeURIComponent(token)}`);
+      ws.onmessage = () => loadQueue();
+      ws.onclose = () => setTimeout(connectDeptWS, 3000);
+    }
+    connectDeptWS();
+
+    async function triggerTransfer(visitId) {
+      const res = await fetch(`/api/transfer/visits/${visitId}/route`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Transfer failed", true);
+
+      showMessage(
+        `AI Routed Patient to ${data.routing_result.department} (${data.routing_result.confidence}% confidence)!`
+      );
+      loadQueue();
+    }
+
+    async function loadQueue() {
+      const res = await fetch(`/api/transfer/departments?department=${currentFilter}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) return logout();
+      const visits = await res.json();
+
+      const container = document.getElementById("deptQueue");
+      if (visits.length === 0) {
+        container.innerHTML = `<p style="color:#64748b;">No patients ready or transferred in this view yet.</p>`;
+        return;
+      }
+
+      container.innerHTML = visits.map(v => {
+        const deptClass = v.routed_department ? `dept-${v.routed_department}` : "";
+        const vit = v.latest_vitals;
+        return `
+          <div class="patient-history-card ${deptClass}">
+            <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; align-items:center;">
+              <div>
+                <strong style="font-size:16px;">${v.full_name}</strong>
+                <span class="badge badge-gray" style="margin-left:6px;">${v.temp_token}</span>
+                ${v.mrn ? `<span class="badge badge-green">${v.mrn}</span>` : ""}
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                ${v.ai_severity ? `<span class="badge ${v.ai_severity === 'Serious' ? 'badge-red' : 'badge-green'}">AI: ${v.ai_severity}</span>` : ""}
+                ${v.routed_department
+                  ? `<span class="badge badge-blue" style="font-size:13px;">Dept: ${v.routed_department}</span>`
+                  : `<button class="btn btn-primary btn-sm" style="width:auto;" onclick="triggerTransfer(${v.visit_id})">Run AI Department Transfer</button>`
+                }
+              </div>
+            </div>
+
+            <div class="history-grid">
+              <div>
+                <strong>Patient & Guardian</strong><br>
+                Age/Gender: ${v.age || "N/A"} / ${v.gender || "N/A"}<br>
+                Arrival: ${v.arrival_mode}<br>
+                Guardian: ${v.guardian_name || "N/A"} (${v.guardian_phone || "N/A"})<br>
+                Complaint: ${v.chief_complaint || "N/A"}
+              </div>
+              <div>
+                <strong>Scan Room Vitals</strong><br>
+                ${vit ? `
+                  HR: ${vit.heart_rate} bpm | SpO2: ${vit.spo2}%<br>
+                  BP: ${vit.systolic_bp}/${vit.diastolic_bp} mmHg | Temp: ${vit.temperature}°F<br>
+                  Pain: ${vit.pain_score}/10 | ${vit.consciousness}<br>
+                  Scan Note: ${vit.scan_image_note || "None"}
+                ` : "No vitals recorded"}
+              </div>
+              <div>
+                <strong>Lab / Blood / Pharmacy Reports</strong><br>
+                ${v.support_requests.length === 0 ? "None requested" : v.support_requests.map(sr => `
+                  <div>• <b>${sr.service_type}</b>: ${sr.result_notes || sr.details}
+                    ${sr.critical_finding ? `<span class="badge badge-red">CRITICAL</span>` : ""}
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    loadQueue();
+  </script>
+  <script src="/static/live3d.js"></script>
+</body>
+</html>
+
+

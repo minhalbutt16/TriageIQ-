@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Cross-Hospital QR Scanner</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="shellRoot">
+    <div id="statusMsg" class="alert-msg"></div>
+
+    <div class="card">
+      <h2>Scan Patient or Doctor QR Code (Cross-Hospital Verification)</h2>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Enter / Paste Scanned QR UID, MRN, or Temp Token</label>
+          <input type="text" id="qrInput" placeholder="e.g. TIQ-PQR-..., TIQ-DQR-..., or TIQ-2026-0001" />
+        </div>
+        <div class="form-group">
+          <label>Access Purpose (Logged in Cross-Hospital Audit)</label>
+          <select id="qrPurpose">
+            <option value="Consultation">Consultation</option>
+            <option value="Emergency">Emergency</option>
+            <option value="Transfer">Transfer</option>
+            <option value="Verification">Verification</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn btn-primary" style="width:auto;" onclick="scanQR()">Verify &amp; Load Record</button>
+        <button class="btn btn-teal" onclick="startCameraScan()">Start Camera QR Scanner</button>
+        <button class="btn btn-outline" onclick="window.print()">Print Summary Report</button>
+      </div>
+      <video id="camPreview" style="display:none; width:100%; max-width:360px; margin-top:12px; border-radius:10px; border:2px solid #0284c7;" autoplay playsinline></video>
+    </div>
+
+    <!-- Doctor Public QR Result -->
+    <div class="card" id="doctorResultCard" style="display:none;">
+      <h2>Verified Doctor Public Profile</h2>
+      <div id="doctorResultBody"></div>
+    </div>
+
+    <!-- 7-Tab Patient Summary Result -->
+    <div class="card" id="patientResultCard" style="display:none;">
+      <div id="alertBanners" style="margin-bottom:12px;"></div>
+      <div class="tabs-bar">
+        <button class="tab-btn active" onclick="showTab('profile', this)">Patient Profile</button>
+        <button class="tab-btn" onclick="showTab('medical_history', this)">Medical History</button>
+        <button class="tab-btn" onclick="showTab('medications', this)">Medications</button>
+        <button class="tab-btn" onclick="showTab('prescriptions', this)">Prescriptions</button>
+        <button class="tab-btn" onclick="showTab('lab_reports', this)">Lab Reports</button>
+        <button class="tab-btn" onclick="showTab('admission_history', this)">Admission History</button>
+        <button class="tab-btn" onclick="showTab('allergies_and_alerts', this)">Allergies &amp; Alerts</button>
+      </div>
+      <div id="tabContent"></div>
+    </div>
+
+    <div class="card">
+      <h2>Cross-Hospital QR Access Log</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Time</th><th>Patient</th><th>QR UID</th><th>Hospital</th><th>Scanned By</th><th>Purpose</th><th>Consent</th></tr></thead>
+          <tbody id="accessLogBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/nav.js"></script>
+  <script>
+    const session = initTriageShell("Cross-Hospital QR Scanner");
+    let scannedPatientData = null;
+
+    function showMsg(t, err = false) {
+      const b = document.getElementById("statusMsg");
+      b.textContent = t; b.className = "alert-msg " + (err ? "alert-error" : "alert-success"); b.style.display = "block";
+    }
+
+    async function startCameraScan() {
+      const video = document.getElementById("camPreview");
+      if (!navigator.mediaDevices || !("BarcodeDetector" in window)) {
+        return showMsg("Camera BarcodeDetector not supported in this browser; enter QR UID manually above.", true);
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        video.srcObject = stream;
+        video.style.display = "block";
+        const detector = new BarcodeDetector({ formats: ["qr_code"] });
+        const tick = async () => {
+          if (video.style.display === "none") return;
+          const codes = await detector.detect(video);
+          if (codes.length > 0) {
+            document.getElementById("qrInput").value = codes[0].rawValue;
+            stream.getTracks().forEach(t => t.stop());
+            video.style.display = "none";
+            scanQR();
+            return;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      } catch (e) {
+        showMsg("Camera access denied or unavailable.", true);
+      }
+    }
+
+    async function scanQR() {
+      const qr_uid = document.getElementById("qrInput").value.trim();
+      if (!qr_uid) return showMsg("Enter a QR UID first.", true);
+      const res = await fetch("/api/qr/scan", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ qr_uid, purpose: document.getElementById("qrPurpose").value }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showMsg(data.detail || "QR verification failed", true);
+
+      if (data.entity_type === "doctor") {
+        document.getElementById("patientResultCard").style.display = "none";
+        document.getElementById("doctorResultCard").style.display = "block";
+        const doc = data.doctor;
+        document.getElementById("doctorResultBody").innerHTML = `
+          <p><strong>${doc.full_name}</strong> (${doc.specialization})</p>
+          <p>Hospital: ${doc.hospital_name} | Dept: ${doc.department} | Qualification: ${doc.qualification || 'N/A'}</p>
+          <p>Experience: ${doc.experience_years} yrs | Fee: Rs. ${doc.consultation_fee} | Schedule: ${doc.availability_schedule || 'N/A'}</p>
+          <p>Skills: ${(doc.skills || []).map(s => `<span class="badge badge-teal">${s}</span>`).join(" ")}</p>
+        `;
+        return;
+      }
+
+      document.getElementById("doctorResultCard").style.display = "none";
+      document.getElementById("patientResultCard").style.display = "block";
+      scannedPatientData = data;
+
+      const alerts = data.allergies_and_alerts;
+      let banners = "";
+      if (data.restriction_notice) banners += `<div class="alert-msg alert-error" style="display:block;">${data.restriction_notice}</div>`;
+      if (alerts.allergies.length) banners += `<div class="alert-msg alert-error" style="display:block;">ALLERGY ALERT: ${alerts.allergies.map(a => `${a.allergen} (${a.severity})`).join(", ")}</div>`;
+      if (alerts.critical_alerts.length) banners += `<div class="alert-msg alert-error" style="display:block;">CRITICAL ALERT: ${alerts.critical_alerts.join(" | ")}</div>`;
+      if (alerts.high_risk_medications.length) banners += `<div class="alert-msg" style="display:block; background:rgba(245, 158, 11, 0.2); color:#fcd34d;">HIGH-RISK MEDICATIONS: ${alerts.high_risk_medications.join(", ")}</div>`;
+      document.getElementById("alertBanners").innerHTML = banners;
+
+      showTab("profile", document.querySelector(".tab-btn"));
+      loadLogs();
+    }
+
+    function showTab(tabKey, btn) {
+      if (!scannedPatientData) return;
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      const val = scannedPatientData[tabKey];
+      const box = document.getElementById("tabContent");
+      if (tabKey === "profile") {
+        box.innerHTML = `<pre style="white-space:pre-wrap; font-size:13px; background:rgba(15, 23, 42, 0.75); color:#e2e8f0; padding:12px; border-radius:8px;">${JSON.stringify(val, null, 2)}</pre>`;
+      } else {
+        box.innerHTML = Array.isArray(val)
+          ? (val.length ? val.map(item => `<div style="border:1px solid #e2e8f0; padding:10px; border-radius:8px; margin-bottom:8px; font-size:13px;">${JSON.stringify(item)}</div>`).join("") : `<p style="color:#64748b;">No records available (or restricted by patient consent).</p>`)
+          : `<pre style="white-space:pre-wrap; font-size:13px; background:rgba(15, 23, 42, 0.75); color:#e2e8f0; padding:12px; border-radius:8px;">${JSON.stringify(val, null, 2)}</pre>`;
+      }
+    }
+
+    async function loadLogs() {
+      const res = await fetch("/api/qr/access-logs", { headers: { Authorization: `Bearer ${session.token}` } });
+      if (!res.ok) return;
+      const logs = await res.json();
+      document.getElementById("accessLogBody").innerHTML = logs.map(l => `
+        <tr>
+          <td>${l.accessed_at}</td><td>${l.patient_name}</td><td>${l.qr_uid}</td>
+          <td>${l.scanning_hospital}</td><td>${l.scanned_by}</td><td>${l.purpose}</td>
+          <td><span class="badge ${l.consent_level_granted === 'full' ? 'badge-green' : 'badge-amber'}">${l.consent_level_granted}</span></td>
+        </tr>
+      `).join("");
+    }
+    loadLogs();
+  </script>
+</body>
+</html>

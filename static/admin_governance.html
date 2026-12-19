@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Data Correction &amp; History Deletion</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="shellRoot">
+    <div id="statusMsg" class="alert-msg"></div>
+
+    <div class="grid-2">
+      <!-- Pending Patient History Deletion Requests -->
+      <div class="card">
+        <h2>Patient History Deletion Requests (Approval Queue)</h2>
+        <div id="delList">Loading...</div>
+      </div>
+
+      <!-- Pending Data Correction Requests -->
+      <div class="card">
+        <h2>Reception Data Correction Requests</h2>
+        <div id="corrList">Loading...</div>
+      </div>
+    </div>
+
+    <!-- Admin Direct Browse, Write/Edit & Direct Delete Control Center -->
+    <div class="card">
+      <h2>
+        <span>Admin Direct Data &amp; History Control (Write / Edit / Permanent Delete)</span>
+        <span class="badge badge-red">Audited Admin Only</span>
+      </h2>
+      <p style="font-size:13px; color:#64748b; margin-bottom:12px;">
+        Search any Patient, Visit/Admission, or Medical History entry below to directly edit wrong data or permanently delete incorrect entries with a required audit reason.
+      </p>
+
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+        <input type="text" id="recSearch" placeholder="Search by name, MRN, temp token, CNIC, or phone..." style="flex:1; min-width:220px;" />
+        <button class="btn btn-primary" style="width:auto;" onclick="loadRecords()">Search / Refresh</button>
+      </div>
+
+      <div class="tabs-bar">
+        <button class="tab-btn active" id="tabPatients" onclick="switchTab('patients')">Patients</button>
+        <button class="tab-btn" id="tabVisits" onclick="switchTab('visits')">Visits &amp; Admissions</button>
+        <button class="tab-btn" id="tabHistory" onclick="switchTab('history')">History &amp; Treatment Notes</button>
+      </div>
+
+      <div class="table-wrap" id="recordsWrap">Loading records...</div>
+    </div>
+  </div>
+
+  <!-- Direct Edit / Delete Modal -->
+  <div class="modal-backdrop" id="govModal">
+    <div class="modal-card">
+      <h2 id="govModalTitle" style="margin-bottom:12px;">Admin Record Action</h2>
+      <form id="govModalForm">
+        <div id="govModalFields"></div>
+        <div class="form-group">
+          <label>Audit Reason * (Required for Audit Log)</label>
+          <input type="text" id="govReason" required minlength="3" placeholder="e.g. Wrong patient entry at reception / duplicate history note" />
+        </div>
+        <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:14px;">
+          <button type="button" class="btn btn-outline" onclick="closeGovModal()">Cancel</button>
+          <button type="submit" id="govSubmitBtn" class="btn btn-primary" style="width:auto;">Confirm Action</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/nav.js"></script>
+  <script>
+    const session = initTriageShell("Data Correction & Deletion Governance");
+    let currentTab = "patients";
+    let recordsData = { patients: [], visits: [], history: [] };
+    let modalMode = null; // edit_patient | edit_visit | edit_history | del_patient | del_visit | del_history
+    let modalTarget = null;
+
+    function esc(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showMsg(t, err = false) {
+      const b = document.getElementById("statusMsg");
+      b.textContent = t;
+      b.className = "alert-msg " + (err ? "alert-error" : "alert-success");
+      b.style.display = "block";
+    }
+
+    async function loadGovernance() {
+      const [dRes, cRes] = await Promise.all([
+        fetch("/api/governance/deletions", { headers: { Authorization: `Bearer ${session.token}` } }),
+        fetch("/api/governance/corrections", { headers: { Authorization: `Bearer ${session.token}` } }),
+      ]);
+      if (dRes.ok) {
+        const dels = await dRes.json();
+        document.getElementById("delList").innerHTML = dels.length ? dels.map(d => `
+          <div style="border:1px solid #e2e8f0; padding:12px; border-radius:10px; margin-bottom:10px;">
+            <div style="display:flex; justify-content:space-between;">
+              <strong>${esc(d.patient_name)} (${esc(d.target_table)} #${d.target_record_id})</strong>
+              <span class="badge ${d.status === 'Pending' ? 'badge-amber' : d.status === 'Approved' ? 'badge-green' : 'badge-red'}">${esc(d.status)}</span>
+            </div>
+            <div style="font-size:12px; color:#94a3b8; margin:6px 0;">Requested by: ${esc(d.requested_by)} | Reason: <strong>${esc(d.reason)}</strong></div>
+            ${d.status === 'Pending' ? `
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn-danger btn-sm" onclick="reviewDel(${d.id}, 'approve')">Approve &amp; Permanently Delete</button>
+                <button class="btn btn-outline btn-sm" onclick="reviewDel(${d.id}, 'reject')">Reject</button>
+              </div>
+            ` : ""}
+          </div>
+        `).join("") : `<p style="color:#64748b; font-size:13px;">No deletion requests.</p>`;
+      }
+
+      if (cRes.ok) {
+        const corrs = await cRes.json();
+        document.getElementById("corrList").innerHTML = corrs.length ? corrs.map(c => `
+          <div style="border:1px solid #e2e8f0; padding:12px; border-radius:10px; margin-bottom:10px;">
+            <div style="display:flex; justify-content:space-between;">
+              <strong>${esc(c.target_table)} #${c.target_record_id}</strong>
+              <span class="badge ${c.status === 'Pending' ? 'badge-amber' : 'badge-green'}">${esc(c.status)}</span>
+            </div>
+            <div style="font-size:12px; margin:6px 0;">Wrong: <code>${esc(c.wrong_data)}</code> → Correct: <code>${esc(c.correct_data)}</code></div>
+            <div style="font-size:12px; color:#64748b; margin-bottom:8px;">Reason: ${esc(c.reason)}</div>
+            ${c.status === 'Pending' ? `
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn-success btn-sm" onclick="resolveCorr(${c.id}, 'Corrected')">Mark Corrected</button>
+                <button class="btn btn-outline btn-sm" onclick="resolveCorr(${c.id}, 'Approved')">Approve</button>
+                <button class="btn btn-danger btn-sm" onclick="resolveCorr(${c.id}, 'Rejected')">Reject</button>
+              </div>
+            ` : ""}
+          </div>
+        `).join("") : `<p style="color:#64748b; font-size:13px;">No correction requests.</p>`;
+      }
+    }
+
+    async function loadRecords() {
+      const q = document.getElementById("recSearch").value.trim();
+      const url = q ? `/api/admin/records?q=${encodeURIComponent(q)}` : "/api/admin/records";
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${session.token}` } });
+      if (!res.ok) {
+        const d = await res.json();
+        document.getElementById("recordsWrap").innerHTML = `<p style="color:#fda4af;">${esc(d.detail || "Unable to load records")}</p>`;
+        return;
+      }
+      recordsData = await res.json();
+      renderRecordsTable();
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.getElementById("tabPatients").classList.toggle("active", tab === "patients");
+      document.getElementById("tabVisits").classList.toggle("active", tab === "visits");
+      document.getElementById("tabHistory").classList.toggle("active", tab === "history");
+      renderRecordsTable();
+    }
+
+    function renderRecordsTable() {
+      const wrap = document.getElementById("recordsWrap");
+      if (currentTab === "patients") {
+        const rows = recordsData.patients || [];
+        if (!rows.length) return (wrap.innerHTML = `<p style="color:#64748b;">No matching patients.</p>`);
+        wrap.innerHTML = `
+          <table>
+            <thead><tr><th>ID</th><th>MRN / Token</th><th>Full Name</th><th>Age / Gender</th><th>CNIC / Phone</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${rows.map((p, idx) => `
+                <tr>
+                  <td>#${p.id}</td>
+                  <td><strong>${esc(p.mrn || p.temp_token)}</strong></td>
+                  <td>${esc(p.full_name)}</td>
+                  <td>${esc(p.age ?? '-')} / ${esc(p.gender || '-')}</td>
+                  <td>${esc(p.cnic || p.patient_phone || '-')}</td>
+                  <td style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button class="btn btn-outline btn-sm" onclick="openEditPatient(${idx})">Edit / Write</button>
+                    <button class="btn btn-danger btn-sm" onclick="openDeletePatient(${idx})">Direct Delete</button>
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        `;
+      } else if (currentTab === "visits") {
+        const rows = recordsData.visits || [];
+        if (!rows.length) return (wrap.innerHTML = `<p style="color:#64748b;">No matching visits.</p>`);
+        wrap.innerHTML = `
+          <table>
+            <thead><tr><th>Visit</th><th>Patient</th><th>Dept / Bed</th><th>Stage / Status</th><th>Complaint</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${rows.map((v, idx) => `
+                <tr>
+                  <td>#${v.id}</td>
+                  <td><strong>${esc(v.patient_name)}</strong> (${esc(v.mrn || v.temp_token)})</td>
+                  <td>${esc(v.routed_department || '-')} ${v.bed_code ? `/ ${esc(v.bed_code)}` : ''}</td>
+                  <td><span class="badge badge-blue">${esc(v.stage)}</span> <span class="badge badge-gray">${esc(v.patient_status)}</span></td>
+                  <td>${esc(v.chief_complaint || '-')}</td>
+                  <td style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button class="btn btn-outline btn-sm" onclick="openEditVisit(${idx})">Edit / Write</button>
+                    <button class="btn btn-danger btn-sm" onclick="openDeleteVisit(${idx})">Direct Delete</button>
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        `;
+      } else {
+        const rows = recordsData.history || [];
+        if (!rows.length) return (wrap.innerHTML = `<p style="color:#64748b;">No history or treatment note entries.</p>`);
+        wrap.innerHTML = `
+          <table>
+            <thead><tr><th>Source</th><th>Patient</th><th>Type</th><th>Content</th><th>Recorded</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${rows.map((h, idx) => `
+                <tr>
+                  <td><span class="badge badge-gray">${esc(h.target_table)} #${h.id}</span></td>
+                  <td><strong>${esc(h.patient_name)}</strong></td>
+                  <td><span class="badge badge-blue">${esc(h.title)}</span></td>
+                  <td>${esc(h.content)}</td>
+                  <td>${esc(h.created_at)}</td>
+                  <td style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button class="btn btn-outline btn-sm" onclick="openEditHistory(${idx})">Edit / Write</button>
+                    <button class="btn btn-danger btn-sm" onclick="openDeleteHistory(${idx})">Direct Delete</button>
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        `;
+      }
+    }
+
+    function openGovModal(mode, target, title, fieldsHtml, submitLabel, isDanger = false) {
+      modalMode = mode;
+      modalTarget = target;
+      document.getElementById("govModalTitle").textContent = title;
+      document.getElementById("govModalFields").innerHTML = fieldsHtml;
+      document.getElementById("govReason").value = "";
+      const btn = document.getElementById("govSubmitBtn");
+      btn.textContent = submitLabel;
+      btn.className = isDanger ? "btn btn-danger" : "btn btn-primary";
+      btn.style.width = "auto";
+      document.getElementById("govModal").style.display = "flex";
+    }
+
+    function closeGovModal() {
+      document.getElementById("govModal").style.display = "none";
+      modalMode = null;
+      modalTarget = null;
+    }
+
+    function openEditPatient(idx) {
+      const p = recordsData.patients[idx];
+      openGovModal("edit_patient", p, `Edit Patient #${p.id} (${p.mrn || p.temp_token})`, `
+        <div class="form-row">
+          <div class="form-group"><label>Full Name</label><input id="ep_name" value="${esc(p.full_name)}" /></div>
+          <div class="form-group"><label>Age</label><input id="ep_age" type="number" min="0" max="130" value="${p.age ?? ''}" /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Gender</label><input id="ep_gender" value="${esc(p.gender || '')}" /></div>
+          <div class="form-group"><label>Blood Group</label><input id="ep_blood" value="${esc(p.blood_group || '')}" /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>CNIC</label><input id="ep_cnic" value="${esc(p.cnic || '')}" /></div>
+          <div class="form-group"><label>Phone</label><input id="ep_phone" value="${esc(p.patient_phone || '')}" /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Guardian Name</label><input id="ep_gname" value="${esc(p.guardian_name || '')}" /></div>
+          <div class="form-group"><label>Guardian Phone</label><input id="ep_gphone" value="${esc(p.guardian_phone || '')}" /></div>
+        </div>
+      `, "Save Patient Changes", false);
+    }
+
+    function openEditVisit(idx) {
+      const v = recordsData.visits[idx];
+      const depts = ["", "OPD", "OT", "ICU"];
+      const statuses = ["Registered", "Admitted", "Under Treatment", "Critical", "Discharged", "Deceased", "Transferred"];
+      openGovModal("edit_visit", v, `Edit Visit #${v.id} (${v.patient_name})`, `
+        <div class="form-row">
+          <div class="form-group"><label>Department</label>
+            <select id="ev_dept">${depts.map(d => `<option value="${d}" ${v.routed_department === d ? 'selected' : ''}>${d || 'Unassigned'}</option>`).join("")}</select>
+          </div>
+          <div class="form-group"><label>Patient Status</label>
+            <select id="ev_pstatus">${statuses.map(s => `<option value="${s}" ${v.patient_status === s ? 'selected' : ''}>${s}</option>`).join("")}</select>
+          </div>
+        </div>
+        <div class="form-group"><label>Stage</label><input id="ev_stage" value="${esc(v.stage || '')}" /></div>
+        <div class="form-group"><label>Chief Complaint</label><textarea id="ev_complaint" rows="2">${esc(v.chief_complaint || '')}</textarea></div>
+        <div class="form-group"><label>Discharge Summary</label><textarea id="ev_summary" rows="2">${esc(v.discharge_summary || '')}</textarea></div>
+      `, "Save Visit Changes", false);
+    }
+
+    function openEditHistory(idx) {
+      const h = recordsData.history[idx];
+      openGovModal("edit_history", h, `Edit ${h.target_table} #${h.id}`, `
+        <div class="form-group"><label>Entry / Note Type</label><input id="eh_title" value="${esc(h.title)}" /></div>
+        <div class="form-group"><label>Summary / Content *</label><textarea id="eh_content" rows="3" required>${esc(h.content)}</textarea></div>
+      `, "Save History Entry", false);
+    }
+
+    function openDeletePatient(idx) {
+      const p = recordsData.patients[idx];
+      openGovModal("del_patient", p, `Permanently Delete Patient #${p.id}?`, `
+        <div class="alert-msg alert-error" style="display:block;">
+          <strong>Warning:</strong> Permanently deleting <strong>${esc(p.full_name)}</strong> (${esc(p.mrn || p.temp_token)}) will remove all linked visits, vitals, QR codes, and clinical history, and free any occupied bed. This cannot be undone and is recorded in the Audit Log.
+        </div>
+      `, "Confirm Permanent Delete", true);
+    }
+
+    function openDeleteVisit(idx) {
+      const v = recordsData.visits[idx];
+      openGovModal("del_visit", v, `Permanently Delete Visit #${v.id}?`, `
+        <div class="alert-msg alert-error" style="display:block;">
+          <strong>Warning:</strong> Permanently deleting Visit #${v.id} for <strong>${esc(v.patient_name)}</strong> will erase visit vitals, alerts, and treatment notes and free bed ${esc(v.bed_code || 'N/A')}.
+        </div>
+      `, "Confirm Delete Visit", true);
+    }
+
+    function openDeleteHistory(idx) {
+      const h = recordsData.history[idx];
+      openGovModal("del_history", h, `Permanently Delete ${h.target_table} #${h.id}?`, `
+        <div class="alert-msg alert-error" style="display:block;">
+          <strong>Warning:</strong> Deleting <strong>${esc(h.title)}</strong> for ${esc(h.patient_name)}: <em>${esc(h.content)}</em>
+        </div>
+      `, "Confirm Delete Entry", true);
+    }
+
+    document.getElementById("govModalForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const reason = document.getElementById("govReason").value.trim();
+      if (reason.length < 3) return;
+      let res;
+      if (modalMode === "edit_patient") {
+        const body = {
+          reason,
+          full_name: ep_name.value.trim() || null,
+          age: ep_age.value ? Number(ep_age.value) : null,
+          gender: ep_gender.value.trim() || null,
+          blood_group: ep_blood.value.trim() || null,
+          cnic: ep_cnic.value.trim() || null,
+          patient_phone: ep_phone.value.trim() || null,
+          guardian_name: ep_gname.value.trim() || null,
+          guardian_phone: ep_gphone.value.trim() || null,
+        };
+        res = await fetch(`/api/admin/records/patients/${modalTarget.id}`, {
+          method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+          body: JSON.stringify(body),
+        });
+      } else if (modalMode === "edit_visit") {
+        const body = {
+          reason,
+          routed_department: ev_dept.value || null,
+          patient_status: ev_pstatus.value || null,
+          stage: ev_stage.value.trim() || null,
+          chief_complaint: ev_complaint.value.trim() || null,
+          discharge_summary: ev_summary.value.trim() || null,
+        };
+        res = await fetch(`/api/admin/records/visits/${modalTarget.id}`, {
+          method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+          body: JSON.stringify(body),
+        });
+      } else if (modalMode === "edit_history") {
+        res = await fetch(`/api/admin/history/${modalTarget.target_table}/${modalTarget.id}`, {
+          method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+          body: JSON.stringify({ reason, title: eh_title.value.trim() || null, summary_or_content: eh_content.value.trim() }),
+        });
+      } else if (modalMode === "del_patient") {
+        res = await fetch(`/api/admin/records/patients/${modalTarget.id}?confirm=true&reason=${encodeURIComponent(reason)}`, {
+          method: "DELETE", headers: { Authorization: `Bearer ${session.token}` },
+        });
+      } else if (modalMode === "del_visit") {
+        res = await fetch(`/api/admin/records/visits/${modalTarget.id}?confirm=true&reason=${encodeURIComponent(reason)}`, {
+          method: "DELETE", headers: { Authorization: `Bearer ${session.token}` },
+        });
+      } else if (modalMode === "del_history") {
+        res = await fetch(`/api/admin/history/${modalTarget.target_table}/${modalTarget.id}?confirm=true&reason=${encodeURIComponent(reason)}`, {
+          method: "DELETE", headers: { Authorization: `Bearer ${session.token}` },
+        });
+      }
+
+      const d = await res.json();
+      closeGovModal();
+      showMsg(d.message || d.detail, !res.ok);
+      loadGovernance();
+      loadRecords();
+    });
+
+    async function reviewDel(id, decision) {
+      if (decision === "approve" && !confirm("Are you sure you want to PERMANENTLY delete this patient history entry? This will be logged in the audit trail.")) return;
+      const res = await fetch(`/api/governance/deletions/${id}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ decision, confirm: decision === "approve" }),
+      });
+      const d = await res.json();
+      showMsg(d.message || d.detail, !res.ok);
+      loadGovernance();
+      loadRecords();
+    }
+
+    async function resolveCorr(id, status) {
+      const res = await fetch(`/api/governance/corrections/${id}/resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ status }),
+      });
+      const d = await res.json();
+      showMsg(d.message || d.detail, !res.ok);
+      loadGovernance();
+    }
+
+    loadGovernance();
+    loadRecords();
+  </script>
+</body>
+</html>

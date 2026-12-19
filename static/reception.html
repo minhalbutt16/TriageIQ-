@@ -1,0 +1,502 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Step 1: Entry & Reception</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    .decision-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+    .modal-card {
+      background: rgba(15, 23, 42, 0.88);
+      border-radius: 12px;
+      padding: 20px;
+      max-width: 560px;
+      width: 100%;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    .search-results {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .search-item {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.72);
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar topbar-legacy">
+    <div class="brand">TriageIQ <span>Step 1: Entry &amp; Reception Desk</span></div>
+    <div class="nav-links">
+      <a href="/reception" class="active">1. Reception</a>
+      <a href="/scan-room">2. Scan Room</a>
+      <a href="/lab">3. Lab &amp; Support</a>
+      <a href="/departments">4. Departments</a>
+      <a href="/alerts">5. Alerts &amp; Beds</a>
+      <a href="/doctor">6. Doctor Tablet</a>
+      <a href="/monitor">7. Bedside Monitor</a>
+      <a href="/discharge">8. Discharge &amp; PDF</a>
+      <a href="/qr-scan" style="background:#0d9488; color:#fff;">Scan QR</a>
+      <a href="/patients">Patients</a>
+      <a href="/appointments">Appointments</a>
+      <a href="/statistics">Statistics</a>
+      <span id="userBadge" style="color:#94a3b8; font-size:13px; margin-left:8px;"></span>
+      <button class="btn-nav" onclick="logout()">Logout</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <!-- On-Spot Reception Decision: Life-First Auto-QR -->
+    <div class="urgent-banner" style="display:block;">
+      <div>
+        <strong style="color:#fda4af; font-size:16px;">On-Spot Reception Decision — Patient Life First (No Paperwork Required)</strong>
+        <p style="font-size:13px; color:#fecdd3; margin-top:4px;">
+          If the patient is <strong>Unconscious</strong> or a <strong>Guardian is Not Available</strong>, skip all forms and auto-generate a QR entry token immediately. Details can be added later once stabilized.
+        </p>
+      </div>
+      <div class="decision-grid">
+        <button class="btn btn-danger" onclick="triggerUrgentBypass('Unconscious Patient', '1122 Ambulance')">
+          Patient Unconscious → Auto-QR Now
+        </button>
+        <button class="btn btn-danger" style="background:#e11d48;" onclick="triggerUrgentBypass('Guardian Not Available', 'Walk-in')">
+          Guardian Unavailable → Auto-QR Now
+        </button>
+        <button class="btn btn-outline" style="border-color:#dc2626; color:#fda4af;" onclick="triggerUrgentBypass('1122 Ambulance Critical', '1122 Ambulance')">
+          1122 Critical Bypass → Scan Room
+        </button>
+      </div>
+    </div>
+
+    <div id="statusMsg" class="alert-msg" aria-live="polite"></div>
+
+    <div class="grid-2">
+      <div>
+        <!-- Repeat-Visit Patient / MRN Search -->
+        <div class="card">
+          <h2>Returning Patient Lookup (Reuse Existing MRN)</h2>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="searchQuery" placeholder="Search by MRN (TIQ-2026-...), CNIC, Phone, or Name" />
+            <button type="button" class="btn btn-outline" style="white-space:nowrap;" onclick="searchPatients()">Search</button>
+          </div>
+          <div id="searchResults" class="search-results"></div>
+        </div>
+
+        <!-- Method 2: Standard Registration -->
+        <div class="card">
+          <h2>Method 2: Standard Patient &amp; Guardian Registration</h2>
+          <form id="regForm">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="full_name">Patient Full Name *</label>
+                <input type="text" id="full_name" placeholder="e.g. Ali Raza" required />
+              </div>
+              <div class="form-group">
+                <label for="arrival_mode">Arrival Mode</label>
+                <select id="arrival_mode">
+                  <option value="Walk-in">Walk-in</option>
+                  <option value="1122 Ambulance">1122 Ambulance</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="age">Age</label>
+                <input type="number" min="0" max="130" id="age" placeholder="e.g. 34" />
+              </div>
+              <div class="form-group">
+                <label for="gender">Gender</label>
+                <select id="gender">
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cnic">CNIC / National ID (Optional)</label>
+                <input type="text" id="cnic" placeholder="34501-1234567-1" />
+              </div>
+              <div class="form-group">
+                <label for="patient_phone">Patient Phone (Optional)</label>
+                <input type="text" id="patient_phone" placeholder="0300-1234567" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="blood_group">Patient Blood Group (Optional)</label>
+                <select id="blood_group">
+                  <option value="">Unknown / Optional</option>
+                  <option>A+</option><option>A-</option>
+                  <option>B+</option><option>B-</option>
+                  <option>O+</option><option>O-</option>
+                  <option>AB+</option><option>AB-</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="chief_complaint">Chief Complaint / Symptoms</label>
+                <input type="text" id="chief_complaint" placeholder="e.g. Chest pain, fever" />
+              </div>
+            </div>
+
+            <h3 style="font-size:14px; color:#0284c7; margin:14px 0 8px;">Guardian Details (Optional — Skip if Unavailable)</h3>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="guardian_name">Guardian Name</label>
+                <input type="text" id="guardian_name" placeholder="e.g. Muhammad Akram" />
+              </div>
+              <div class="form-group">
+                <label for="guardian_age">Guardian Age</label>
+                <input type="number" min="0" max="130" id="guardian_age" placeholder="e.g. 52" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="guardian_blood_group">Guardian Blood Group (Optional)</label>
+                <select id="guardian_blood_group">
+                  <option value="">Optional</option>
+                  <option>A+</option><option>A-</option>
+                  <option>B+</option><option>B-</option>
+                  <option>O+</option><option>O-</option>
+                  <option>AB+</option><option>AB-</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="guardian_phone">Guardian Phone</label>
+                <input type="text" id="guardian_phone" placeholder="0300-1234567" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="guardian_address">Address</label>
+              <input type="text" id="guardian_address" placeholder="House / Street / City (e.g. Narowal)" />
+            </div>
+
+            <button type="submit" class="btn btn-primary">
+              Register Patient &amp; Generate Entry QR Token
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <div>
+        <div class="card" id="qrCard" style="display:none;">
+          <h2>Temporary Entry Token Issued</h2>
+          <div class="qr-box">
+            <div style="font-size:13px; color:#94a3b8;">Patient: <strong id="qrPatientName"></strong></div>
+            <div style="font-size:22px; font-weight:700; color:#0284c7; margin-top:4px;" id="qrTokenText"></div>
+            <img id="qrImage" src="" alt="Entry QR Code" />
+            <div style="font-size:12px; color:#64748b;" id="qrStageText"></div>
+            <button type="button" class="btn btn-outline btn-sm" style="margin-top:10px;" onclick="window.print()">Print Wristband QR</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Recent Patient Entries</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Token / ID</th>
+                  <th>Patient</th>
+                  <th>Arrival</th>
+                  <th>Stage</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="visitsTable">
+                <tr><td colspan="5" style="color:#64748b;">Loading visits...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Deferred Patient / Guardian Details Modal -->
+  <div id="editModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="margin:0; border:none; padding:0;">Update Patient / Guardian Details</h2>
+        <button class="btn btn-outline btn-sm" onclick="closeEditModal()">Close</button>
+      </div>
+      <form id="editForm">
+        <input type="hidden" id="edit_patient_id" />
+        <div class="form-row">
+          <div class="form-group">
+            <label>Patient Full Name</label>
+            <input type="text" id="edit_full_name" />
+          </div>
+          <div class="form-group">
+            <label>Age</label>
+            <input type="number" min="0" max="130" id="edit_age" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>CNIC</label>
+            <input type="text" id="edit_cnic" />
+          </div>
+          <div class="form-group">
+            <label>Blood Group</label>
+            <input type="text" id="edit_blood_group" placeholder="e.g. O+" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Guardian Name</label>
+            <input type="text" id="edit_guardian_name" />
+          </div>
+          <div class="form-group">
+            <label>Guardian Phone</label>
+            <input type="text" id="edit_guardian_phone" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Guardian Address</label>
+          <input type="text" id="edit_guardian_address" />
+        </div>
+        <button type="submit" class="btn btn-primary">Save Updated Details</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const token = localStorage.getItem("triageiq_token");
+    const user = JSON.parse(localStorage.getItem("triageiq_user") || "null");
+    let visitsMap = {};
+
+    if (!token || !user) {
+      window.location.href = "/";
+    } else {
+      document.getElementById("userBadge").textContent = `${user.full_name} (${user.role})`;
+    }
+
+    function logout() {
+      localStorage.clear();
+      window.location.href = "/";
+    }
+
+    function showMessage(text, isError = false) {
+      const box = document.getElementById("statusMsg");
+      box.textContent = text;
+      box.className = "alert-msg " + (isError ? "alert-error" : "alert-success");
+      box.style.display = "block";
+    }
+
+    function showQRById(visitId) {
+      const visit = visitsMap[visitId];
+      if (!visit) return;
+      document.getElementById("qrCard").style.display = "block";
+      document.getElementById("qrPatientName").textContent = visit.full_name;
+      document.getElementById("qrTokenText").textContent = visit.mrn || visit.temp_token;
+      document.getElementById("qrImage").src = `/api/reception/qr/${visit.mrn || visit.temp_token}`;
+      document.getElementById("qrStageText").textContent =
+        `Mode: ${visit.arrival_mode}${visit.bypass_reason ? ` (${visit.bypass_reason})` : ''} | Status: ${visit.stage.replaceAll("_", " ").toUpperCase()}`;
+    }
+
+    function openEditModal(visitId) {
+      const v = visitsMap[visitId];
+      if (!v) return;
+      document.getElementById("edit_patient_id").value = v.patient_id;
+      document.getElementById("edit_full_name").value = v.full_name || "";
+      document.getElementById("edit_age").value = v.age ?? "";
+      document.getElementById("edit_cnic").value = v.cnic || "";
+      document.getElementById("edit_blood_group").value = v.blood_group || "";
+      document.getElementById("edit_guardian_name").value = v.guardian_name || "";
+      document.getElementById("edit_guardian_phone").value = v.guardian_phone || "";
+      document.getElementById("edit_guardian_address").value = v.guardian_address || "";
+      document.getElementById("editModal").style.display = "flex";
+    }
+
+    function closeEditModal() {
+      document.getElementById("editModal").style.display = "none";
+    }
+
+    document.getElementById("editForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pid = document.getElementById("edit_patient_id").value;
+      const payload = {
+        full_name: document.getElementById("edit_full_name").value.trim() || null,
+        age: document.getElementById("edit_age").value ? Number(document.getElementById("edit_age").value) : null,
+        cnic: document.getElementById("edit_cnic").value.trim() || null,
+        blood_group: document.getElementById("edit_blood_group").value.trim() || null,
+        guardian_name: document.getElementById("edit_guardian_name").value.trim() || null,
+        guardian_phone: document.getElementById("edit_guardian_phone").value.trim() || null,
+        guardian_address: document.getElementById("edit_guardian_address").value.trim() || null,
+      };
+      const res = await fetch(`/api/reception/patients/${pid}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Update failed", true);
+      closeEditModal();
+      showMessage(`Updated details for token ${data.temp_token}`);
+      await loadVisits();
+    });
+
+    async function searchPatients() {
+      const q = document.getElementById("searchQuery").value.trim();
+      const box = document.getElementById("searchResults");
+      if (q.length < 2) return showMessage("Enter at least 2 characters to search.", true);
+      const res = await fetch(`/api/reception/patients/search?q=${encodeURIComponent(q)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const items = await res.json();
+      if (!res.ok) return showMessage(items.detail || "Search failed", true);
+      if (items.length === 0) {
+        box.innerHTML = `<p style="font-size:12px; color:#64748b;">No matching returning patients found.</p>`;
+        return;
+      }
+      box.innerHTML = items.map(p => `
+        <div class="search-item">
+          <div>
+            <strong>${p.full_name}</strong> ${p.mrn ? `<span class="badge badge-green">${p.mrn}</span>` : `<span class="badge badge-gray">${p.temp_token}</span>`}
+            <div style="font-size:12px; color:#94a3b8;">CNIC: ${p.cnic || 'N/A'} | Phone: ${p.patient_phone || p.guardian_phone || 'N/A'} | Visits: ${p.total_visits}</div>
+          </div>
+          <button class="btn btn-primary btn-sm" style="width:auto;" onclick="startRevisit(${p.patient_id})">New Visit (Reuse MRN)</button>
+        </div>
+      `).join("");
+    }
+
+    async function startRevisit(patientId) {
+      const res = await fetch(`/api/reception/visits/revisit/${patientId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ arrival_mode: "Walk-in", chief_complaint: "Repeat hospital visit", send_to_scan_now: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Revisit failed", true);
+      showMessage(`Repeat visit started for ${data.full_name} (${data.mrn || data.temp_token}) → Scan Room!`);
+      await loadVisits();
+      showQRById(data.visit_id);
+    }
+
+    async function loadVisits() {
+      const tbody = document.getElementById("visitsTable");
+      try {
+        const res = await fetch("/api/reception/visits", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401) return logout();
+        const visits = await res.json();
+        visitsMap = {};
+        visits.forEach(v => { visitsMap[v.visit_id] = v; });
+
+        if (visits.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="5" style="color:#64748b;">No patient entries yet.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = visits.map(v => `
+          <tr>
+            <td>
+              <strong>${v.temp_token}</strong>
+              ${v.mrn ? `<br><span class="badge badge-green">${v.mrn}</span>` : ""}
+            </td>
+            <td>
+              ${v.full_name}
+              ${v.is_urgent_bypass ? `<br><span class="badge badge-red">${v.bypass_reason || 'URGENT BYPASS'}</span>` : ""}
+            </td>
+            <td><span class="badge ${v.arrival_mode === '1122 Ambulance' ? 'badge-red' : 'badge-blue'}">${v.arrival_mode}</span></td>
+            <td><span class="badge badge-amber">${v.stage.replaceAll("_", " ")}</span></td>
+            <td style="display:flex; gap:4px; flex-wrap:wrap;">
+              <button class="btn btn-outline btn-sm" onclick="showQRById(${v.visit_id})">QR</button>
+              <button class="btn btn-outline btn-sm" onclick="openEditModal(${v.visit_id})">Edit</button>
+            </td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color:#dc2626;">Error loading visits. Check server connection.</td></tr>`;
+      }
+    }
+
+    document.getElementById("regForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        full_name: document.getElementById("full_name").value,
+        age: document.getElementById("age").value ? Number(document.getElementById("age").value) : null,
+        gender: document.getElementById("gender").value,
+        blood_group: document.getElementById("blood_group").value || null,
+        cnic: document.getElementById("cnic").value || null,
+        patient_phone: document.getElementById("patient_phone").value || null,
+        arrival_mode: document.getElementById("arrival_mode").value,
+        chief_complaint: document.getElementById("chief_complaint").value || null,
+        guardian_name: document.getElementById("guardian_name").value || null,
+        guardian_age: document.getElementById("guardian_age").value ? Number(document.getElementById("guardian_age").value) : null,
+        guardian_blood_group: document.getElementById("guardian_blood_group").value || null,
+        guardian_phone: document.getElementById("guardian_phone").value || null,
+        guardian_address: document.getElementById("guardian_address").value || null,
+        send_to_scan_now: true
+      };
+
+      const res = await fetch("/api/reception/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Registration failed", true);
+
+      showMessage(`Patient registered with token ${data.temp_token} and sent to Scan Room!`);
+      await loadVisits();
+      showQRById(data.visit_id);
+      document.getElementById("regForm").reset();
+    });
+
+    async function triggerUrgentBypass(reason = "Unconscious / No Guardian", mode = "1122 Ambulance") {
+      const res = await fetch("/api/reception/urgent-bypass", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          arrival_mode: mode,
+          bypass_reason: reason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Auto-QR bypass failed", true);
+
+      showMessage(`AUTO-QR PRIORITY (${reason}): Token ${data.temp_token} generated & sent straight to Scan Room!`);
+      await loadVisits();
+      showQRById(data.visit_id);
+    }
+
+    loadVisits();
+  </script>
+  <script src="/static/live3d.js"></script>
+</body>
+</html>

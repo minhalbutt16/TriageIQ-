@@ -1,0 +1,464 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0284c7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="TriageIQ MD" />
+  <title>TriageIQ — Step 6: Doctor Mobile &amp; Tablet App</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    .search-bar { display: flex; gap: 10px; margin-bottom: 16px; }
+    .note-item {
+      border-left: 4px solid #0284c7;
+      background: rgba(15, 23, 42, 0.72);
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+    .patient-chip {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+    .patient-chip:hover { background: rgba(56, 189, 248, 0.14); border-color: #38bdf8; }
+    .patient-chip.active { background: rgba(56, 189, 248, 0.22); border: 2px solid #38bdf8; }
+    .alarm-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: #0f172a;
+      color: #ffffff;
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+    }
+    .alarm-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(127, 29, 29, 0.92);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 2000;
+      animation: pulseBg 1s infinite alternate;
+    }
+    @keyframes pulseBg {
+      from { background: rgba(127, 29, 29, 0.92); }
+      to { background: rgba(185, 28, 28, 0.96); }
+    }
+    .alarm-modal {
+      background: #ffffff;
+      color: #0f172a;
+      border: 4px solid #ef4444;
+      border-radius: 16px;
+      padding: 24px;
+      max-width: 480px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+    .alarm-actions {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-top: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar topbar-legacy">
+    <div class="brand">TriageIQ <span>Doctor Mobile &amp; Tablet (Read + Write)</span></div>
+    <div class="nav-links">
+      <a href="/reception">1. Reception</a>
+      <a href="/scan-room">2. Scan Room</a>
+      <a href="/lab">3. Lab &amp; Support</a>
+      <a href="/departments">4. Departments</a>
+      <a href="/alerts">5. Alerts &amp; Beds</a>
+      <a href="/doctor" class="active">6. Doctor Tablet</a>
+      <a href="/monitor">7. Bedside Monitor</a>
+      <a href="/discharge">8. Discharge &amp; PDF</a>
+      <a href="/qr-scan" style="background:#0d9488; color:#fff;">Scan QR</a>
+      <a href="/patients">Patients</a>
+      <a href="/appointments">Appointments</a>
+      <a href="/statistics">Statistics</a>
+      <span id="userBadge" style="color:#94a3b8; font-size:13px; margin-left:8px;"></span>
+      <button class="btn-nav" onclick="logout()">Logout</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <!-- Mobile/Tablet App Install + Emergency Alarm Bar -->
+    <div class="alarm-toolbar">
+      <div>
+        <strong style="color:#38bdf8;">Mobile &amp; Tablet Emergency Alarm</strong>
+        <div id="alarmStatusText" style="font-size:12px; color:#cbd5e1;">
+          Tap "Enable Alarm" once on mobile/tablet so incoming alerts ring &amp; vibrate immediately.
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" id="installPwaBtn" class="btn btn-success btn-sm" onclick="installDoctorApp()">
+          Install Doctor App
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="enableDoctorAlarm()">
+          Enable Alarm &amp; Notifications
+        </button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="TriageAlarm.testAlarm()">
+          Test Siren
+        </button>
+      </div>
+    </div>
+
+    <div id="statusMsg" class="alert-msg" aria-live="polite"></div>
+
+    <div class="card">
+      <h2>Lookup Patient by ID (MRN or Temp Token)</h2>
+      <div class="search-bar">
+        <input type="text" id="lookupId" placeholder="Enter Patient ID e.g. TIQ-2026-0001" />
+        <button class="btn btn-primary" style="width:auto; white-space:nowrap;" onclick="lookupPatient()">
+          Load Patient Record
+        </button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Left: Active Admitted Patients -->
+      <div class="card">
+        <h2>Admitted Patients</h2>
+        <div id="admittedList">Loading patients...</div>
+      </div>
+
+      <!-- Right: Full History + Doctor Write Panel -->
+      <div>
+        <div class="card" id="noPatientBox">
+          <h2>Doctor Treatment Workspace</h2>
+          <p style="color:#64748b; font-size:14px;">
+            Enter a Patient ID above or select an admitted patient from the left to view full history and add treatment notes.
+          </p>
+        </div>
+
+        <div id="treatmentBox" style="display:none;">
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <h2 id="pHeader" style="border:none; margin:0; padding:0;">Patient Record</h2>
+              <a id="openMonitorLink" href="/monitor" target="_blank" class="btn btn-outline btn-sm">
+                Open Bedside Monitor ↗
+              </a>
+            </div>
+            <div id="pSummary" style="margin-top:12px; font-size:13px; background:rgba(15, 23, 42, 0.72); padding:12px; border-radius:8px;"></div>
+          </div>
+
+          <div class="card">
+            <h2>Add Treatment Update (Syncs Live to Bedside Monitor)</h2>
+            <form id="noteForm">
+              <div class="form-group">
+                <label>Update Type</label>
+                <select id="note_type">
+                  <option value="Diagnosis">Diagnosis</option>
+                  <option value="Medication">Medication / Prescription</option>
+                  <option value="Procedure">Procedure / Surgery Note</option>
+                  <option value="Progress">Progress Note</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Clinical Notes</label>
+                <textarea id="note_content" rows="3" placeholder="e.g. Start IV Ceftriaxone 1g BD, monitor SpO2 hourly..." required></textarea>
+              </div>
+              <button type="submit" class="btn btn-primary">Save Note &amp; Sync to Monitor</button>
+            </form>
+
+            <h3 style="font-size:15px; margin:18px 0 10px;">Treatment Timeline</h3>
+            <div id="notesTimeline"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile App Install Help Modal (Shown when browser is on plain HTTP LAN IP) -->
+  <div id="installGuideModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h2 style="margin-bottom:10px;">Install TriageIQ Doctor App on Mobile</h2>
+      <div id="installSecurityStatus" class="alert-msg" style="display:block; margin-bottom:10px;"></div>
+      <div style="font-size:13px; color:#e2e8f0; line-height:1.55;">
+        <p style="margin-bottom:8px;"><strong>Current Server URL:</strong> <code id="originCode"></code>
+          <button type="button" class="btn btn-outline btn-sm" style="margin-left:6px;" onclick="copyOrigin()">Copy URL</button>
+        </p>
+        <div style="background:rgba(15, 23, 42, 0.72); border:1px solid rgba(148,163,184,0.25); border-radius:8px; padding:10px; margin-bottom:10px;">
+          <strong>Method 1 — Fastest on Chrome (5 seconds):</strong><br/>
+          Tap Chrome's <strong>⋮ (3 dots, top-right)</strong> → tap <strong>Add to Home screen</strong> → tap <strong>Add</strong>.
+        </div>
+        <div style="background:rgba(56, 189, 248, 0.14); border:1px solid rgba(56,189,248,0.4); border-radius:8px; padding:10px; margin-bottom:10px;">
+          <strong>Method 2 — Full Native "Install App" on Offline Wi-Fi (Android Chrome):</strong><br/>
+          1. Tap <strong>Copy URL</strong> above.<br/>
+          2. Open a new tab and type: <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code><br/>
+          3. Select <strong>Enabled</strong>, paste the copied URL into the text box, and tap <strong>Relaunch</strong>.<br/>
+          4. Come back here and tap <strong>Install Doctor App</strong> again — Chrome will show the native Install prompt!
+        </div>
+        <div style="background:rgba(15, 23, 42, 0.72); border:1px solid rgba(148,163,184,0.25); border-radius:8px; padding:10px;">
+          <strong>iPhone / iPad (Safari):</strong> Tap <strong>Share</strong> → <strong>Add to Home Screen</strong>.
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; margin-top:14px;">
+        <button type="button" class="btn btn-primary" style="width:auto;" onclick="document.getElementById('installGuideModal').style.display='none'">Got It</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Mobile / Tablet Emergency Alarm Popup -->
+  <div id="alarmOverlay" class="alarm-overlay" role="alertdialog" aria-live="assertive">
+    <div class="alarm-modal">
+      <div class="badge badge-red" style="font-size:13px; margin-bottom:10px;">URGENT DOCTOR ALERT</div>
+      <h2 id="alarmTitle" style="color:#b91c1c; border:none; margin-bottom:8px;">Emergency Case Assigned</h2>
+      <p id="alarmBody" style="font-size:15px; color:#1e293b; font-weight:600;"></p>
+      <p id="alarmMeta" style="font-size:13px; color:#64748b; margin-top:6px;"></p>
+      <div class="alarm-actions">
+        <button id="alarmAcceptBtn" class="btn btn-success" style="padding:14px; font-size:16px;">
+          ACCEPT &amp; ASSIGN BED
+        </button>
+        <button id="alarmDeclineBtn" class="btn btn-danger" style="padding:12px;">
+          DECLINE (ESCALATE TO BACKUP)
+        </button>
+        <button class="btn btn-outline" onclick="silenceAlarmModal()">
+          Silence Siren (Keep Alert in Inbox)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/alarm.js"></script>
+  <script>
+    const token = localStorage.getItem("triageiq_token");
+    const user = JSON.parse(localStorage.getItem("triageiq_user") || "null");
+    let currentVisit = null;
+    let deferredInstallPrompt = null;
+    let activeAlertId = null;
+
+    if (!token || !user) window.location.href = "/";
+    else document.getElementById("userBadge").textContent = `${user.full_name} (${user.role})`;
+
+    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) {
+      document.getElementById("installPwaBtn").style.display = "none";
+    }
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const btn = document.getElementById("installPwaBtn");
+      btn.style.display = "inline-flex";
+      btn.textContent = "Install App Now (Ready)";
+    });
+
+    function copyOrigin() {
+      const val = window.location.origin;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(() => showMessage(`Copied ${val}!`));
+      } else {
+        prompt("Copy this URL:", val);
+      }
+    }
+
+    async function installDoctorApp() {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        return;
+      }
+      const box = document.getElementById("installSecurityStatus");
+      document.getElementById("originCode").textContent = window.location.origin;
+      if (!window.isSecureContext) {
+        box.className = "alert-msg alert-error";
+        box.textContent = "Chrome hides the auto-install popup on plain HTTP Wi-Fi IPs. Use either Method 1 (Chrome ⋮ → Add to Home screen) or Method 2 below (or start TriageIQ via HTTPS).";
+      } else {
+        box.className = "alert-msg alert-success";
+        box.textContent = "Secure origin active! Tap Chrome ⋮ → Install app (or Add to Home screen) if prompt did not open.";
+      }
+      document.getElementById("installGuideModal").style.display = "flex";
+    }
+
+    function enableDoctorAlarm() {
+      TriageAlarm.unlock();
+      document.getElementById("alarmStatusText").textContent =
+        "Alarm Sound & Push Notifications ARMED — listening live on mobile/tablet.";
+      showMessage("Doctor emergency alarm enabled for this device!");
+    }
+
+    function silenceAlarmModal() {
+      TriageAlarm.stopSiren();
+      document.getElementById("alarmOverlay").style.display = "none";
+    }
+
+    async function handleOverlayRespond(action) {
+      if (!activeAlertId) return silenceAlarmModal();
+      TriageAlarm.stopSiren();
+      const res = await fetch(`/api/alerts/${activeAlertId}/respond`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      document.getElementById("alarmOverlay").style.display = "none";
+      if (!res.ok) return showMessage(data.detail || "Alert response failed", true);
+      showMessage(data.message);
+      loadAdmitted();
+    }
+
+    document.getElementById("alarmAcceptBtn").onclick = () => handleOverlayRespond("accept");
+    document.getElementById("alarmDeclineBtn").onclick = () => handleOverlayRespond("decline");
+
+    function triggerDoctorAlertAlarm(msg) {
+      activeAlertId = msg.alert_id;
+      document.getElementById("alarmTitle").textContent =
+        msg.is_backup_alert ? "BACKUP EMERGENCY ALERT" : "PRIMARY EMERGENCY ALERT";
+      document.getElementById("alarmBody").textContent =
+        `${msg.patient_name || 'Patient'} (${msg.temp_token || ''}) — Dept: ${msg.department || 'N/A'}`;
+      document.getElementById("alarmMeta").textContent = msg.message || "";
+      document.getElementById("alarmOverlay").style.display = "flex";
+      TriageAlarm.startSiren();
+      TriageAlarm.notify("TriageIQ Emergency Alert", msg.message || "Urgent patient assigned");
+    }
+
+    const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
+    function connectDoctorWS() {
+      const ws = new WebSocket(`${wsProto}://${window.location.host}/ws/hospital?token=${encodeURIComponent(token)}`);
+      ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.type === "doctor_alert") {
+          if (user.role === "admin" || Number(msg.doctor_id) === Number(user.id)) {
+            triggerDoctorAlertAlarm(msg);
+          }
+        }
+        if (msg.type === "patient_admitted" || msg.type === "patient_discharged" || msg.type === "treatment_updated") {
+          loadAdmitted();
+        }
+      };
+      ws.onclose = () => setTimeout(connectDoctorWS, 3000);
+    }
+    connectDoctorWS();
+
+    function logout() {
+      TriageAlarm.stopSiren();
+      localStorage.clear();
+      window.location.href = "/";
+    }
+
+    function showMessage(text, isError = false) {
+      const box = document.getElementById("statusMsg");
+      box.textContent = text;
+      box.className = "alert-msg " + (isError ? "alert-error" : "alert-success");
+      box.style.display = "block";
+    }
+
+    async function loadAdmitted() {
+      const el = document.getElementById("admittedList");
+      try {
+        const res = await fetch("/api/treatment/admitted", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401) return logout();
+        const list = await res.json();
+
+        if (list.length === 0) {
+          el.innerHTML = `<p style="color:#64748b; font-size:13px;">No admitted patients yet. Accept an alert in Step 5 or via incoming alarm.</p>`;
+          return;
+        }
+
+        el.innerHTML = list.map(v => `
+          <div class="patient-chip ${currentVisit && currentVisit.visit_id === v.visit_id ? 'active' : ''}" onclick='renderPatient(${JSON.stringify(v).replace(/'/g, "&#39;")})'>
+            <div style="display:flex; justify-content:space-between;">
+              <strong>${v.mrn || v.temp_token} — ${v.full_name}</strong>
+              <span class="badge badge-blue">${v.bed_code || 'Waitlist'}</span>
+            </div>
+            <div style="font-size:12px; color:#94a3b8; margin-top:4px;">
+              Dept: ${v.routed_department} | Doctor: ${v.doctor_name}
+            </div>
+          </div>
+        `).join("");
+      } catch (err) {
+        el.innerHTML = `<p style="color:#dc2626; font-size:13px;">Unable to load admitted patients.</p>`;
+      }
+    }
+
+    async function lookupPatient() {
+      const code = document.getElementById("lookupId").value.trim();
+      if (!code) return showMessage("Enter a Patient ID first", true);
+
+      const res = await fetch(`/api/treatment/lookup/${encodeURIComponent(code)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Patient not found", true);
+
+      renderPatient(data);
+    }
+
+    function renderPatient(v) {
+      currentVisit = v;
+      document.getElementById("noPatientBox").style.display = "none";
+      document.getElementById("treatmentBox").style.display = "block";
+      document.getElementById("pHeader").textContent = `${v.full_name} (${v.mrn || v.temp_token})`;
+      document.getElementById("openMonitorLink").href = `/monitor?visit_id=${v.visit_id}`;
+
+      const vit = v.latest_vitals;
+      document.getElementById("pSummary").innerHTML = `
+        <div><strong>Department:</strong> ${v.routed_department || 'N/A'} | <strong>Bed:</strong> ${v.bed_code || 'N/A'} | <strong>Doctor:</strong> ${v.doctor_name || 'N/A'}</div>
+        ${v.bed_warning ? `<div style="margin-top:4px; color:#b45309;"><strong>Bed Notice:</strong> ${v.bed_warning}</div>` : ""}
+        <div style="margin-top:4px;"><strong>Age/Gender:</strong> ${v.age || 'N/A'} / ${v.gender || 'N/A'} | <strong>Blood Group:</strong> ${v.blood_group || 'Unknown'} | <strong>Complaint:</strong> ${v.chief_complaint || 'N/A'}</div>
+        <div style="margin-top:4px;"><strong>Scan Vitals:</strong> ${vit ? `HR ${vit.heart_rate} | BP ${vit.systolic_bp}/${vit.diastolic_bp} | SpO2 ${vit.spo2}% | Temp ${vit.temperature}°F` : 'N/A'}</div>
+        ${vit && vit.scan_image_path ? `<div style="margin-top:8px;"><img src="${vit.scan_image_path}" alt="Patient Scan" style="max-height:110px; border-radius:6px; border:1px solid #cbd5e1;" /></div>` : ""}
+        <div style="margin-top:4px;"><strong>Lab/Support:</strong> ${v.support_requests.length ? v.support_requests.map(s => `${s.service_type}: ${s.result_notes || s.details}`).join(" ; ") : "None"}</div>
+      `;
+
+      const tl = document.getElementById("notesTimeline");
+      if (v.treatment_notes.length === 0) {
+        tl.innerHTML = `<p style="color:#64748b; font-size:13px;">No treatment notes recorded yet.</p>`;
+      } else {
+        tl.innerHTML = v.treatment_notes.slice().reverse().map(n => `
+          <div class="note-item">
+            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+              <span class="badge badge-blue">${n.note_type}</span>
+              <span style="color:#64748b; font-size:11px;">${n.doctor_name} • ${n.created_at}</span>
+            </div>
+            <div>${n.content}</div>
+          </div>
+        `).join("");
+      }
+      loadAdmitted();
+    }
+
+    document.getElementById("noteForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!currentVisit) return;
+
+      const res = await fetch(`/api/treatment/visits/${currentVisit.visit_id}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          note_type: document.getElementById("note_type").value,
+          content: document.getElementById("note_content").value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Only doctors can add notes!", true);
+
+      document.getElementById("note_content").value = "";
+      showMessage("Treatment note saved and synced to Bedside Monitor!");
+      renderPatient(data);
+    });
+
+    loadAdmitted();
+  </script>
+  <script src="/static/live3d.js"></script>
+</body>
+</html>

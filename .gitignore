@@ -1,0 +1,22 @@
+# Python virtual environment & cache
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local environment secrets & SQLite databases
+.env
+*.db
+*.sqlite
+*.sqlite3
+
+# Runtime uploaded patient scans
+static/uploads/
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

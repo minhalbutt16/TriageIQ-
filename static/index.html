@@ -1,0 +1,496 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0284c7" />
+  <title>TriageIQ 3D — Live Smart Hospital Command &amp; Cross-Hospital Portal</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    .landing-nav {
+      position: sticky;
+      top: 0;
+      z-index: 500;
+      background: rgba(6, 10, 22, 0.78);
+      backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .landing-container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 28px 20px 48px;
+      position: relative;
+      z-index: 2;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 0.95fr;
+      gap: 26px;
+      align-items: stretch;
+      margin-bottom: 28px;
+    }
+    @media (max-width: 960px) {
+      .hero-grid { grid-template-columns: 1fr; }
+    }
+    .hero-title {
+      font-size: clamp(28px, 4vw, 44px);
+      font-weight: 800;
+      line-height: 1.12;
+      margin: 10px 0 14px;
+      background: linear-gradient(95deg, #ffffff 10%, #38bdf8 55%, #a78bfa 95%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero-3d-frame {
+      position: relative;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      box-shadow: 0 24px 55px rgba(0, 0, 0, 0.55), 0 0 38px rgba(56, 189, 248, 0.18);
+      transition: transform 0.2s ease;
+    }
+    .hero-3d-frame img {
+      width: 100%;
+      height: 250px;
+      object-fit: cover;
+      display: block;
+    }
+    .hero-hud-overlay {
+      position: absolute;
+      inset: auto 0 0 0;
+      background: linear-gradient(180deg, transparent 0%, rgba(6, 10, 22, 0.92) 70%);
+      padding: 16px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .login-card-3d {
+      background: rgba(11, 17, 34, 0.84);
+      backdrop-filter: blur(22px);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 22px;
+      padding: 28px 26px;
+      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.65), 0 0 42px rgba(139, 92, 246, 0.18);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .demo-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .showcase-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(265px, 1fr));
+      gap: 16px;
+    }
+    .doc-card-3d {
+      background: var(--bg-card);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      box-shadow: var(--shadow);
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .doc-card-3d:hover {
+      transform: translateY(-3px);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+  </style>
+</head>
+<body>
+  <header class="landing-nav">
+    <div style="display:flex; align-items:center; gap:12px;">
+      <img src="/static/logo.svg" alt="TriageIQ Logo" style="width:40px; height:40px; border-radius:11px; box-shadow:0 0 18px rgba(56,189,248,0.35);" />
+      <div>
+        <div style="font-size:18px; font-weight:800; color:#ffffff; letter-spacing:-0.02em;">TriageIQ 3D</div>
+        <div style="font-size:11px; color:#38bdf8;"><span class="live-dot"></span>LIVE SMART HOSPITAL NETWORK</div>
+      </div>
+    </div>
+    <div class="nav-links">
+      <a href="#orbsSection">3D Departments</a>
+      <a href="#hospitalsSection">Hospitals</a>
+      <a href="#doctorsSection">Live Doctors</a>
+      <a href="/doctor" style="background:linear-gradient(90deg, #0d9488, #0284c7); color:#fff;">Doctor Mobile PWA</a>
+    </div>
+  </header>
+
+  <main class="landing-container">
+    <div class="hero-grid">
+      <!-- Left: 3D Live Showcase Hero -->
+      <div style="display:flex; flex-direction:column; justify-content:space-between; gap:18px;">
+        <div>
+          <span class="badge badge-blue"><span class="live-dot"></span>REAL-TIME AI TRIAGE • MULTI-HOSPITAL QR GRID</span>
+          <h1 class="hero-title">3D Live Hospital Command, Emergency AI &amp; Cross-Hospital QR</h1>
+          <p style="color:#94a3b8; font-size:14px; max-width:650px;">
+            Instant Life-First Auto-QR admission for unconscious patients, Random Forest ML severity routing (OPD / OT / ICU), live mobile doctor alarms, and encrypted cross-hospital medical history.
+          </p>
+        </div>
+
+        <!-- Live DB Telemetry Strip -->
+        <div class="kpi-grid" style="margin-bottom:0;" id="landingLiveMetrics">
+          <div class="kpi-card"><div class="kpi-label">Active Hospitals</div><div class="kpi-value" id="m_hosp">--</div></div>
+          <div class="kpi-card teal"><div class="kpi-label">Doctors On Grid</div><div class="kpi-value" id="m_docs">--</div></div>
+          <div class="kpi-card green"><div class="kpi-label">Free Beds Live</div><div class="kpi-value" id="m_beds">--</div></div>
+          <div class="kpi-card amber"><div class="kpi-label">Cases Processed</div><div class="kpi-value" id="m_cases">--</div></div>
+        </div>
+
+        <!-- 3D Perspective Hospital Exterior + Live Orb -->
+        <div class="hero-3d-frame">
+          <img src="/static/images/hospital_hero.jpg" alt="TriageIQ 3D Smart Hospital Complex" />
+          <div class="hero-hud-overlay">
+            <div>
+              <span class="badge badge-teal"><span class="live-dot"></span>HOSP-01 COMMAND HUB ONLINE</span>
+              <div style="font-size:16px; font-weight:700; color:#ffffff; margin-top:4px;">TriageIQ General &amp; Trauma Network</div>
+              <div style="font-size:12px; color:#cbd5e1;" id="heroHudStats">Connecting live telemetry...</div>
+            </div>
+            <canvas id="heroMiniOrb" width="84" height="84" style="width:76px; height:76px;"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Cosmic 3D Glass Login Card -->
+      <div class="login-card-3d" id="loginCard">
+        <div style="text-align:center; margin-bottom:18px;">
+          <h2 style="font-size:24px; font-weight:800; background:linear-gradient(90deg, #38bdf8, #c084fc); -webkit-background-clip:text; background-clip:text; color:transparent; margin-bottom:4px;">
+            Welcome Back
+          </h2>
+          <p style="font-size:13px; color:#94a3b8;">Enter your staff credentials to access the live hospital grid.</p>
+        </div>
+
+        <div id="msg" class="alert-msg alert-error"></div>
+
+        <form id="loginForm">
+          <div class="form-group">
+            <label for="username">User ID / Username</label>
+            <input type="text" id="username" placeholder="e.g. admin, reception1, dr_icu1" required />
+          </div>
+          <div class="form-group">
+            <label for="password">Password</label>
+            <input type="password" id="password" placeholder="Enter password" required />
+          </div>
+          <button type="submit" class="btn btn-primary" style="padding:12px; font-size:15px;">Sign In to 3D Grid →</button>
+        </form>
+
+        <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('resetModal').style.display='flex'">
+            Forgot Password? Request Reset
+          </button>
+          <a href="/qr-scan" style="font-size:12px; color:#38bdf8; text-decoration:none;">Cross-Hospital QR Portal →</a>
+        </div>
+
+        <div id="demoBox" style="margin-top:18px; border-top:1px solid var(--border); padding-top:14px;">
+          <label style="color:#94a3b8;">Quick Role Login (Development Demo):</label>
+          <div class="demo-grid">
+            <button type="button" class="btn btn-outline btn-sm" onclick="fillLogin('admin', 'admin123')">Admin Command</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="fillLogin('reception1', '1234')">Reception Desk</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="fillLogin('scan1', '1234')">Scan Room AI</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="fillLogin('lab1', '1234')">Lab &amp; Blood Bank</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="fillLogin('dr_icu1', '1234')">ICU Doctor</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="fillLogin('kiosk1', '1234')">Bedside Kiosk</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 Floating 3D Holographic Department Orbs (Matching Image 1 Aesthetic) -->
+    <section id="orbsSection" style="margin-bottom:28px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="font-size:18px; color:#f8fafc;">Live 3D Department Holograms</h2>
+        <span class="badge badge-gray">Real-Time Bed Sync</span>
+      </div>
+      <div class="orb-grid-3">
+        <div class="orb-card-3d blue">
+          <div>
+            <span class="badge badge-blue">UNIT 01</span>
+            <h3 style="font-size:20px; margin:8px 0 4px;">OPD Care Core</h3>
+            <p style="font-size:12px; color:#cbd5e1;">Rapid Walk-In &amp; Auto-QR Outpatient Queue</p>
+            <div style="font-size:22px; font-weight:800; color:#7dd3fc; margin-top:8px;" id="orbOpdVal">-- Beds Free</div>
+          </div>
+          <canvas id="orbOpd" class="orb-canvas"></canvas>
+        </div>
+
+        <div class="orb-card-3d teal">
+          <div>
+            <span class="badge badge-teal">UNIT 02</span>
+            <h3 style="font-size:20px; margin:8px 0 4px;">OT Surgical Core</h3>
+            <p style="font-size:12px; color:#cbd5e1;">Trauma &amp; Emergency Operating Theatres</p>
+            <div style="font-size:22px; font-weight:800; color:#5eead4; margin-top:8px;" id="orbOtVal">-- Beds Free</div>
+          </div>
+          <canvas id="orbOt" class="orb-canvas"></canvas>
+        </div>
+
+        <div class="orb-card-3d amber">
+          <div>
+            <span class="badge badge-amber">UNIT 03</span>
+            <h3 style="font-size:20px; margin:8px 0 4px;">ICU Telemetry Core</h3>
+            <p style="font-size:12px; color:#cbd5e1;">Ventilator &amp; 24/7 Critical Monitoring</p>
+            <div style="font-size:22px; font-weight:800; color:#fcd34d; margin-top:8px;" id="orbIcuVal">-- Beds Free</div>
+          </div>
+          <canvas id="orbIcu" class="orb-canvas"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Hospitals Directory Showcase -->
+    <section id="hospitalsSection" style="margin-bottom:28px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="font-size:18px; color:#f8fafc;">Connected Smart Hospitals &amp; Live Capacities</h2>
+        <span class="badge badge-teal"><span class="live-dot"></span>Auto-Updating</span>
+      </div>
+      <div class="showcase-grid" id="landingHospitalsGrid">Loading hospitals...</div>
+    </section>
+
+    <!-- Live Doctors Directory with Studio Portraits -->
+    <section id="doctorsSection">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="font-size:18px; color:#f8fafc;">On-Call Medical Specialists (Live Status)</h2>
+        <span class="badge badge-blue">Multi-Department Roster</span>
+      </div>
+      <div class="showcase-grid" id="landingDoctorsGrid">Loading doctors...</div>
+    </section>
+  </main>
+
+  <!-- Force Password Change on First Login -->
+  <div id="forcePwModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h2 style="margin-bottom:8px;">First Login: Change Temporary Password</h2>
+      <p style="font-size:13px; color:#94a3b8; margin-bottom:12px;">
+        Your account uses an administrator-issued temporary password. Set a strong password (8+ chars, uppercase, lowercase, number, and special character).
+      </p>
+      <div id="pwMsg" class="alert-msg alert-error"></div>
+      <form id="forcePwForm">
+        <div class="form-group">
+          <label>New Strong Password</label>
+          <input type="password" id="new_pw" required placeholder="e.g. ClinicCare@2026" />
+        </div>
+        <div class="form-group">
+          <label>Confirm New Password</label>
+          <input type="password" id="confirm_pw" required />
+        </div>
+        <button type="submit" class="btn btn-primary">Save New Password &amp; Continue</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Password Reset Request Modal -->
+  <div id="resetModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="margin:0; border:none;">Request Password Reset</h2>
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('resetModal').style.display='none'">Close</button>
+      </div>
+      <div id="resetMsg" class="alert-msg"></div>
+      <form id="resetReqForm">
+        <div class="form-group">
+          <label>Username or Registered Email</label>
+          <input type="text" id="reset_ident" required placeholder="e.g. dr_icu1 or dr.kamran@triageiq.hospital.pk" />
+        </div>
+        <button type="submit" class="btn btn-primary">Submit Reset Request to Admin</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/live3d.js"></script>
+  <script>
+    let pendingUser = null;
+    let pendingToken = null;
+    let enteredPassword = "";
+
+    function esc(str) {
+      if (str === null || str === undefined) return "";
+      return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function fillLogin(user, pass) {
+      document.getElementById("username").value = user;
+      document.getElementById("password").value = pass;
+    }
+
+    function redirectByRole(user) {
+      if (user.role === "admin") window.location.href = "/admin";
+      else if (user.role === "scan_staff") window.location.href = "/scan-room";
+      else if (user.role === "lab_staff") window.location.href = "/lab";
+      else if (user.role === "doctor") window.location.href = "/doctor";
+      else if (user.role === "kiosk") window.location.href = "/monitor";
+      else window.location.href = "/reception";
+    }
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("msg");
+      msg.style.display = "none";
+      const username = document.getElementById("username").value.trim();
+      enteredPassword = document.getElementById("password").value;
+
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password: enteredPassword }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          msg.textContent = data.detail || "Login failed";
+          msg.style.display = "block";
+          return;
+        }
+        localStorage.setItem("triageiq_token", data.access_token);
+        localStorage.setItem("triageiq_user", JSON.stringify(data.user));
+        if (data.must_change_password) {
+          pendingToken = data.access_token;
+          pendingUser = data.user;
+          document.getElementById("forcePwModal").style.display = "flex";
+          return;
+        }
+        redirectByRole(data.user);
+      } catch (err) {
+        msg.textContent = "Cannot connect to server. Start TriageIQ via start_triageiq.bat or uvicorn.";
+        msg.style.display = "block";
+      }
+    });
+
+    document.getElementById("forcePwForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pwMsg = document.getElementById("pwMsg");
+      pwMsg.style.display = "none";
+      const np = document.getElementById("new_pw").value;
+      const cp = document.getElementById("confirm_pw").value;
+      if (np !== cp) {
+        pwMsg.textContent = "Passwords do not match.";
+        pwMsg.style.display = "block";
+        return;
+      }
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${pendingToken}` },
+        body: JSON.stringify({ current_password: enteredPassword, new_password: np }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        pwMsg.textContent = data.detail || "Password update failed";
+        pwMsg.style.display = "block";
+        return;
+      }
+      pendingUser.must_change_password = false;
+      localStorage.setItem("triageiq_user", JSON.stringify(pendingUser));
+      redirectByRole(pendingUser);
+    });
+
+    document.getElementById("resetReqForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const box = document.getElementById("resetMsg");
+      const res = await fetch("/api/auth/password-reset/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username_or_email: document.getElementById("reset_ident").value }),
+      });
+      const data = await res.json();
+      box.textContent = data.message || "Submitted.";
+      box.className = "alert-msg alert-success";
+      box.style.display = "block";
+    });
+
+    async function loadPublicShowcase() {
+      try {
+        const res = await fetch("/api/public/showcase");
+        if (!res.ok) return;
+        const data = await res.json();
+        const m = data.metrics;
+        document.getElementById("m_hosp").textContent = m.active_hospitals;
+        document.getElementById("m_docs").textContent = `${m.available_doctors} / ${m.total_doctors}`;
+        document.getElementById("m_beds").textContent = `${m.beds_available} / ${m.beds_total}`;
+        document.getElementById("m_cases").textContent = m.total_visits_handled;
+        document.getElementById("heroHudStats").textContent =
+          `${m.beds_available} Beds Ready • ${m.ventilators_total} Ventilators • ${m.ambulances_total} Ambulances Dispatch-Ready`;
+
+        let opdFree = 0, otFree = 0, icuFree = 0;
+        (data.hospitals || []).forEach(h => {
+          const bd = h.bed_summary?.by_department || {};
+          opdFree += bd.OPD?.available ?? 0;
+          otFree += bd.OT?.available ?? 0;
+          icuFree += bd.ICU?.available ?? 0;
+        });
+        document.getElementById("orbOpdVal").textContent = `${opdFree} OPD Free`;
+        document.getElementById("orbOtVal").textContent = `${otFree} OT Free`;
+        document.getElementById("orbIcuVal").textContent = `${icuFree} ICU Free`;
+
+        document.getElementById("landingHospitalsGrid").innerHTML = (data.hospitals || []).map(h => {
+          const bs = h.bed_summary || { available: 0, total: 0 };
+          return `
+            <div class="card" style="margin-bottom:0; padding:16px;">
+              <img class="hospital-banner-img" src="${esc(h.image_url)}" alt="${esc(h.name)}" />
+              <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <strong style="font-size:15px; color:#f8fafc;">${esc(h.name)}</strong>
+                <span class="badge badge-blue">${esc(h.hospital_type)}</span>
+              </div>
+              <div style="font-size:12px; color:#94a3b8; margin-top:4px;">${esc(h.address || h.code)}</div>
+              <div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:6px;">
+                <span class="badge badge-green">${bs.available} / ${bs.total} Beds Free</span>
+                <span class="badge badge-teal">${h.ventilators_count} Ventilators</span>
+                <span class="badge badge-amber">${h.ambulances_count} Ambulances</span>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        document.getElementById("landingDoctorsGrid").innerHTML = (data.doctors || []).map(d => `
+          <div class="doc-card-3d">
+            <img class="doctor-avatar-lg" src="${esc(d.profile_photo_url)}" alt="${esc(d.full_name)}" />
+            <div style="min-width:0; flex:1;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                <strong style="font-size:14px; color:#ffffff;">${esc(d.full_name)}</strong>
+                <span class="badge ${d.availability_status === 'available' ? 'badge-green' : 'badge-amber'}">${esc(d.availability_status)}</span>
+              </div>
+              <div style="font-size:12px; color:#38bdf8; margin-top:2px;">${esc(d.department)} • ${esc(d.specialization)}</div>
+              <div style="font-size:11px; color:#94a3b8; margin-top:3px;">${esc(d.hospital_name)} • ${d.experience_years} yrs</div>
+              <div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:4px;">
+                ${(d.skills || []).slice(0, 3).map(sk => `<span class="badge badge-gray" style="font-size:10px;">${esc(sk)}</span>`).join("")}
+              </div>
+            </div>
+          </div>
+        `).join("");
+
+        if (window.Triage3D) window.Triage3D.init3DTilt();
+      } catch (err) {}
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      if (window.Triage3D) {
+        window.Triage3D.mount3DOrb(document.getElementById("heroMiniOrb"), { colorA: "#38bdf8", colorB: "#4f46e5", ringColor: "#2dd4bf", size: 42 });
+        window.Triage3D.mount3DOrb(document.getElementById("orbOpd"), { colorA: "#60a5fa", colorB: "#3730a3", ringColor: "#38bdf8", size: 65 });
+        window.Triage3D.mount3DOrb(document.getElementById("orbOt"), { colorA: "#2dd4bf", colorB: "#0f766e", ringColor: "#38bdf8", size: 65 });
+        window.Triage3D.mount3DOrb(document.getElementById("orbIcu"), { colorA: "#fbbf24", colorB: "#b45309", ringColor: "#fb7185", size: 65 });
+      }
+      loadPublicShowcase();
+      setInterval(loadPublicShowcase, 8000);
+    });
+
+    fetch("/api/auth/config").then(r => r.json()).then(cfg => {
+      if (!cfg.demo_mode) document.getElementById("demoBox").style.display = "none";
+    }).catch(() => {});
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,302 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageIQ — Step 5: Smart Alerts, Patient ID &amp; Bed Allotment</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    .beds-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .bed-tile {
+      padding: 8px;
+      border-radius: 8px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid #cbd5e1;
+    }
+    .bed-free { background: #dcfce7; color: #166534; border-color: #86efac; }
+    .bed-busy { background: rgba(244, 63, 94, 0.22); color: #fda4af; border-color: rgba(251, 113, 133, 0.55); }
+    .alert-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 10px;
+      background: rgba(15, 23, 42, 0.78);
+    }
+    .alert-pending { border-left: 5px solid #f43f5e; background: rgba(127, 29, 29, 0.28); }
+    .alert-accepted { border-left: 5px solid #10b981; background: rgba(6, 78, 59, 0.28); }
+  </style>
+</head>
+<body>
+  <div class="topbar topbar-legacy">
+    <div class="brand">TriageIQ <span>Step 5: Smart Doctor Alerts & Auto Bed Allotment</span></div>
+    <div class="nav-links">
+      <a href="/reception">1. Reception</a>
+      <a href="/scan-room">2. Scan Room</a>
+      <a href="/lab">3. Lab & Support</a>
+      <a href="/departments">4. Departments</a>
+      <a href="/alerts" class="active">5. Alerts & Beds</a>
+      <span id="userBadge" style="color:#94a3b8; font-size:13px; margin-left:8px;"></span>
+      <button class="btn-nav" onclick="logout()">Logout</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div id="liveToast" class="alert-msg alert-success" style="font-weight:600;"></div>
+    <div id="statusMsg" class="alert-msg"></div>
+
+    <!-- Top: Beds + Doctor Availability Controls -->
+    <div class="grid-2">
+      <div class="card">
+        <h2>Live Hospital Bed Inventory (Auto-Allotment)</h2>
+        <div id="bedsGrid" class="beds-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>Specialist Availability (Test Backup Escalation)</h2>
+        <p style="font-size:12px; color:#64748b; margin-bottom:8px;">
+          Tip: Switch a Primary Doctor to <strong>In OT / Busy</strong> to watch the Backup Doctor get alerted automatically!
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Doctor</th><th>Dept</th><th>Role</th><th>Status</th></tr>
+            </thead>
+            <tbody id="doctorsTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom: Dispatch + Inbox -->
+    <div class="grid-2">
+      <div class="card">
+        <h2>Transferred Patients (Dispatch Doctor Alert)</h2>
+        <div id="dispatchList"></div>
+      </div>
+
+      <div class="card">
+        <h2>Live Doctor Alert Inbox</h2>
+        <p style="font-size:12px; color:#64748b; margin-bottom:10px;">
+          Doctors can Accept (generates MRN + QR & allots bed) or Decline (escalates to Backup). Unanswered alerts auto-escalate in 15s!
+        </p>
+        <div id="inboxList"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/alarm.js"></script>
+  <script>
+    const token = localStorage.getItem("triageiq_token");
+    const user = JSON.parse(localStorage.getItem("triageiq_user") || "null");
+
+    if (!token || !user) window.location.href = "/";
+    else document.getElementById("userBadge").textContent = `${user.full_name} (${user.role})`;
+
+    function logout() {
+      TriageAlarm.stopSiren();
+      localStorage.clear();
+      window.location.href = "/";
+    }
+
+    function showMessage(text, isError = false) {
+      const box = document.getElementById("statusMsg");
+      box.textContent = text;
+      box.className = "alert-msg " + (isError ? "alert-error" : "alert-success");
+      box.style.display = "block";
+    }
+
+    const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
+    function connectAlertsWS() {
+      const ws = new WebSocket(`${wsProto}://${window.location.host}/ws/hospital?token=${encodeURIComponent(token)}`);
+      ws.onmessage = (e) => {
+        const data = JSON.parse(e.data);
+        if (data.message) {
+          const toast = document.getElementById("liveToast");
+          toast.textContent = "REAL-TIME: " + data.message;
+          toast.style.display = "block";
+        }
+        if (data.type === "doctor_alert" && (user.role === "admin" || Number(data.doctor_id) === Number(user.id))) {
+          TriageAlarm.startSiren();
+          TriageAlarm.notify("TriageIQ Doctor Alert", data.message);
+        }
+        refreshAll();
+      };
+      ws.onclose = () => setTimeout(connectAlertsWS, 3000);
+    }
+    connectAlertsWS();
+
+    async function loadBeds() {
+      const res = await fetch("/api/hospital/beds", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) return logout();
+      const beds = await res.json();
+      document.getElementById("bedsGrid").innerHTML = beds.map(b => `
+        <div class="bed-tile ${b.is_occupied ? 'bed-busy' : 'bed-free'}">
+          <div>${b.bed_code}</div>
+          <div style="font-weight:400; font-size:11px;">${b.is_occupied ? 'OCCUPIED' : 'FREE'}</div>
+        </div>
+      `).join("");
+    }
+
+    async function changeDocStatus(docId, newStatus) {
+      const res = await fetch(`/api/hospital/doctors/${docId}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Failed", true);
+      showMessage(data.message);
+      loadDoctors();
+    }
+
+    async function loadDoctors() {
+      const res = await fetch("/api/hospital/doctors", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) return logout();
+      const docs = await res.json();
+      document.getElementById("doctorsTable").innerHTML = docs.map(d => `
+        <tr>
+          <td><strong>${d.full_name}</strong></td>
+          <td><span class="badge badge-blue">${d.department}</span></td>
+          <td>${d.is_backup ? '<span class="badge badge-amber">Backup</span>' : '<span class="badge badge-gray">Primary</span>'}</td>
+          <td>
+            <select style="padding:4px 6px; font-size:12px;" onchange="changeDocStatus(${d.id}, this.value)">
+              <option value="available" ${d.status === 'available' ? 'selected' : ''}>Available</option>
+              <option value="in_ot" ${d.status === 'in_ot' ? 'selected' : ''}>In OT</option>
+              <option value="busy" ${d.status === 'busy' ? 'selected' : ''}>Busy</option>
+              <option value="off_duty" ${d.status === 'off_duty' ? 'selected' : ''}>Off Duty</option>
+            </select>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    async function dispatchAlert(visitId) {
+      const res = await fetch(`/api/alerts/visits/${visitId}/dispatch`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Dispatch failed", true);
+      showMessage(data.message);
+      refreshAll();
+    }
+
+    async function loadDispatchList() {
+      const res = await fetch("/api/transfer/departments?department=ALL", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) return logout();
+      const visits = await res.json();
+
+      const container = document.getElementById("dispatchList");
+      if (visits.length === 0) {
+        container.innerHTML = `<p style="color:#64748b; font-size:13px;">No transferred patients yet.</p>`;
+        return;
+      }
+
+      container.innerHTML = visits.map(v => `
+        <div class="alert-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <div>
+              <strong>${v.full_name}</strong> <span class="badge badge-gray">${v.temp_token}</span>
+              ${v.mrn ? `<span class="badge badge-green">${v.mrn}</span>` : ""}
+            </div>
+            <span class="badge badge-blue">${v.routed_department || 'Pending Dept'}</span>
+          </div>
+          <div style="font-size:12px; color:#94a3b8; margin:6px 0;">
+            Severity: <strong>${v.ai_severity || 'N/A'}</strong> |
+            Doctor: <strong>${v.doctor_name || 'Unassigned'}</strong> |
+            Bed: <strong>${v.bed_code || 'Not allotted'}</strong>
+          </div>
+          ${!v.doctor_name ? `
+            <button class="btn btn-danger btn-sm" onclick="dispatchAlert(${v.visit_id})">
+              Send Smart Doctor Alert
+            </button>
+          ` : `
+            <div style="display:flex; align-items:center; gap:10px; margin-top:6px;">
+              <img src="/api/reception/qr/${v.mrn}" alt="MRN QR" style="width:54px; height:54px; border:1px solid #cbd5e1; border-radius:6px;" />
+              <span class="badge badge-green">Patient ID Issued & Bed ${v.bed_code} Assigned</span>
+            </div>
+          `}
+        </div>
+      `).join("");
+    }
+
+    async function respondAlert(alertId, action) {
+      TriageAlarm.stopSiren();
+      const res = await fetch(`/api/alerts/${alertId}/respond`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showMessage(data.detail || "Response failed", true);
+      showMessage(data.message);
+      refreshAll();
+    }
+
+    async function loadInbox() {
+      const res = await fetch("/api/alerts/inbox", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const alerts = await res.json();
+      const container = document.getElementById("inboxList");
+      if (alerts.length === 0) {
+        container.innerHTML = `<p style="color:#64748b; font-size:13px;">No alerts in inbox.</p>`;
+        return;
+      }
+
+      container.innerHTML = alerts.map(a => `
+        <div class="alert-card ${a.status === 'pending' ? 'alert-pending' : a.status === 'accepted' ? 'alert-accepted' : ''}">
+          <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+            <div>
+              <strong>${a.doctor_name}</strong> (${a.doctor_department})
+              ${a.is_backup_alert ? `<span class="badge badge-amber">BACKUP ALERT</span>` : `<span class="badge badge-gray">PRIMARY</span>`}
+            </div>
+            <span class="badge ${a.status === 'accepted' ? 'badge-green' : a.status === 'pending' ? 'badge-red' : 'badge-gray'}">
+              ${a.status.toUpperCase()}
+            </span>
+          </div>
+          <div style="font-size:13px; margin:6px 0;">
+            Patient: <strong>${a.patient_name}</strong> (${a.temp_token}) |
+            Severity: <strong>${a.ai_severity || 'N/A'}</strong> | Time: ${a.created_at}
+          </div>
+          ${a.status === 'pending' && (user.role === 'doctor' || user.role === 'admin') ? `
+            <div style="display:flex; gap:8px; margin-top:8px;">
+              <button class="btn btn-success btn-sm" onclick="respondAlert(${a.alert_id}, 'accept')">
+                Accept & Auto-Allot Bed
+              </button>
+              <button class="btn btn-outline btn-sm" onclick="respondAlert(${a.alert_id}, 'decline')">
+                Decline (Escalate to Backup)
+              </button>
+            </div>
+          ` : ""}
+          ${a.mrn ? `<div style="font-size:12px; color:#6ee7b7; margin-top:4px;"><strong>MRN: ${a.mrn} | Bed: ${a.bed_code}</strong></div>` : ""}
+        </div>
+      `).join("");
+    }
+
+    function refreshAll() {
+      loadBeds();
+      loadDoctors();
+      loadDispatchList();
+      loadInbox();
+    }
+
+    refreshAll();
+  </script>
+  <script src="/static/live3d.js"></script>
+</body>
+</html>
